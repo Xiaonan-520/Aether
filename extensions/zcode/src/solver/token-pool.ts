@@ -13,7 +13,7 @@
  *   - F008（certifyId 重复）去重
  *   - IP 封禁快速失败（不加深封禁）
  */
-import { solveTraceless } from "./happy-solver.js";
+import { solveTraceless, type SolveOptions } from "./happy-solver.js";
 
 export interface PoolConfig {
   scene: string;
@@ -32,6 +32,12 @@ export interface PoolConfig {
   deepIdleAfterMs?: number;
   onIpBlock?: (reason: string) => void;
   log?: (level: "info" | "warn" | "error", msg: string) => void;
+  /**
+   * Solve seam. Defaults to the in-process solver; the service injects the
+   * worker-isolated implementation so SDK-side unhandled rejections never reach
+   * the extension's main thread.
+   */
+  solve?: (opts: SolveOptions) => Promise<string>;
 }
 
 interface TokenEntry {
@@ -113,6 +119,7 @@ export class CaptchaTokenPool {
   >;
   private onIpBlock?: (reason: string) => void;
   private log: Logger;
+  private readonly solve: (opts: SolveOptions) => Promise<string>;
 
   constructor(cfg: PoolConfig) {
     this.cfg = {
@@ -132,6 +139,7 @@ export class CaptchaTokenPool {
     this.registry = new CertifyIdRegistry(this.cfg.ttlMs * 2);
     this.onIpBlock = cfg.onIpBlock;
     this.log = cfg.log ?? ((lvl, m) => process.stderr.write(`[captcha-pool:${lvl}] ${m}\n`));
+    this.solve = cfg.solve ?? solveTraceless;
   }
 
   async start(): Promise<void> {
@@ -256,7 +264,7 @@ export class CaptchaTokenPool {
     for (let attempt = 1; attempt <= this.cfg.solveRetries; attempt++) {
       if (this.stopping) return null;
       try {
-        const param = await solveTraceless({
+        const param = await this.solve({
           scene: this.cfg.scene,
           region: this.cfg.region,
           prefix: this.cfg.prefix,

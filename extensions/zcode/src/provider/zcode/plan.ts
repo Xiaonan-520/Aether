@@ -60,6 +60,25 @@ export function detectPlanFromBilling(billing: unknown): ZCodePlan | undefined {
  * The start-plan edge expects the model id as-is; the coding-plan endpoint is
  * case-insensitive in practice, so the same mapping serves both.
  */
+/**
+ * Model families each plan can call. start-plan (trial/weekend campaigns) is
+ * only entitled to the flash model; the coding-plan family covers the rest.
+ *
+ * This is what the account projection publishes to Core so the pool can skip
+ * an account that cannot serve the requested model *before* paying for an
+ * upstream 3006.
+ */
+export const PLAN_MODELS: Readonly<Record<ZCodePlan, readonly string[]>> = {
+  'start-plan': ['glm-5.3-flash'],
+  'coding-plan': ['glm-5.2', 'glm-5.1', 'glm-5-turbo', 'glm-4.7'],
+}
+
+/** Whether `plan` is allowed to call `model` (upstream/plain id). */
+export function modelAllowedForPlan(plan: ZCodePlan, model: string): boolean {
+  const plain = model.includes('::') ? model.slice(model.indexOf('::') + 2) : model
+  return PLAN_MODELS[plan].includes(plain.toLowerCase())
+}
+
 export function planLabel(plan: ZCodePlan): string {
   return plan === 'start-plan' ? 'start-plan' : 'coding-plan'
 }

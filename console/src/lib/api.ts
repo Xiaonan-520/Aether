@@ -320,6 +320,35 @@ export interface ConsoleModel {
   exposedOnV1: boolean
 }
 
+/**
+ * Plan-claim state an extension reports for one account (zcode auto-claim).
+ *
+ * This is the extension's own view: it claims on its own timer, so Core's
+ * credit_claim jobs are empty for such providers. `lastOutcome` is the raw
+ * claim outcome the extension returned.
+ */
+export interface ProviderClaimAccountState {
+  accountId: string
+  running?: boolean
+  lastOutcome?: {
+    ok?: boolean
+    planId?: string
+    failureKind?: string
+    code?: number | string
+    message?: string
+    endsAt?: number
+  }
+  holdUntil?: number
+  lastTickAt?: number
+  stoppedReason?: string
+  error?: string
+}
+
+export interface ProviderClaimStatus {
+  enabled?: boolean
+  accounts?: ProviderClaimAccountState[]
+}
+
 export interface ClaimJob {
   id: string
   provider: string | null
@@ -334,6 +363,66 @@ export interface ClaimJob {
   attempts: number
 }
 
+/**
+ * Raw `providerStatus` entry. Core forwards each extension's action body
+ * opaquely, so this is validated/narrowed by `normalizeProviderClaimStatus`
+ * instead of being trusted here.
+ */
+export type UnknownProviderClaimStatus = Array<{ accountId?: unknown; status?: unknown; error?: unknown }>
+
+/**
+ * Collapse the opaque per-account claim status into renderable rows.
+ *
+ * Older cores/extensions do not return `providerStatus` at all (or return an
+ * entry whose action body is missing), so every field is optional and an empty
+ * result means "this provider has no extension-reported claim state".
+ */
+export function normalizeProviderClaimStatus(
+  raw: UnknownProviderClaimStatus | undefined,
+): Array<ProviderClaimAccountState & { accountId: string }> {
+  if (!Array.isArray(raw)) return []
+  const rows: Array<ProviderClaimAccountState & { accountId: string }> = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    const accountId = typeof record.accountId === 'string' ? record.accountId : null
+    if (!accountId) continue
+    if (typeof record.error === 'string' && record.error.length > 0) {
+      rows.push({ accountId, error: record.error })
+      continue
+    }
+    const status = record.status && typeof record.status === 'object'
+      ? record.status as Record<string, unknown>
+      : {}
+    const accounts = Array.isArray(status.accounts)
+      ? status.accounts.filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === 'object')
+      : []
+    const own = accounts.find((a) => a.accountId === accountId)
+    if (!own) {
+      rows.push({ accountId })
+      continue
+    }
+    const row: ProviderClaimAccountState & { accountId: string } = { accountId }
+    if (typeof own.running === 'boolean') row.running = own.running
+    if (typeof own.holdUntil === 'number') row.holdUntil = own.holdUntil
+    if (typeof own.lastTickAt === 'number') row.lastTickAt = own.lastTickAt
+    if (typeof own.stoppedReason === 'string') row.stoppedReason = own.stoppedReason
+    if (own.lastOutcome && typeof own.lastOutcome === 'object') {
+      const outcome = own.lastOutcome as Record<string, unknown>
+      row.lastOutcome = {
+        ...(typeof outcome.ok === 'boolean' ? { ok: outcome.ok } : {}),
+        ...(typeof outcome.planId === 'string' ? { planId: outcome.planId } : {}),
+        ...(typeof outcome.failureKind === 'string' ? { failureKind: outcome.failureKind } : {}),
+        ...(typeof outcome.code === 'number' || typeof outcome.code === 'string' ? { code: outcome.code } : {}),
+        ...(typeof outcome.message === 'string' ? { message: outcome.message } : {}),
+        ...(typeof outcome.endsAt === 'number' ? { endsAt: outcome.endsAt } : {}),
+      }
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
 // ---------------------------------------------------------------------------
 // Endpoints
 // ---------------------------------------------------------------------------
@@ -345,7 +434,9 @@ export const api = {
     request<{ models: ConsoleModel[] }>(`/api/console/providers/${encodeURIComponent(id)}/models`),
 
   providerClaims: (id: string) =>
-    request<{ claims: ClaimJob[] }>(`/api/console/providers/${encodeURIComponent(id)}/claims`),
+    request<{ claims: ClaimJob[]; providerStatus?: UnknownProviderClaimStatus }>(
+      `/api/console/providers/${encodeURIComponent(id)}/claims`,
+    ),
 
   /** Per-account quota snapshots for one provider (accountId is the join key). */
   providerQuotas: (id: string) =>

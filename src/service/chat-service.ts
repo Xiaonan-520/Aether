@@ -6,6 +6,8 @@
  * - AUTH: one in-place token refresh, then one retry on the same account;
  *   after that switch account.
  * - RATE_LIMIT / QUOTA / transport-ish: switch account (exclude the failed one).
+ * - MODEL_NOT_ALLOWED: this account's plan lacks the model — remember that on
+ *   the account and switch to another one; only fail when no account is left.
  * - TERMINAL / NEEDS_CAPTCHA / NEEDS_MANUAL: fail immediately.
  * - Once the first chunk has been emitted to the client (streaming), no more
  *   failover: the stream is aborted with the error instead.
@@ -278,12 +280,49 @@ export class ChatService {
         this.ctx.pool.reportResult(account, error)
         this.record(provider, account.id, 'chat.fail', error.message, error)
 
+        // Account-level entitlement, not a request-level rejection: another
+        // account of the same provider may well serve the model. Remember the
+        // denial so later requests skip this account instead of paying for the
+        // same upstream 400 again.
+        if (error.kind === 'MODEL_NOT_ALLOWED') {
+          this.rememberModelDenial(account, entry.upstreamModel)
+          exclude.add(account.id)
+          continue
+        }
+
         if (error.isTerminal) break
         exclude.add(account.id)
       }
     }
 
     throw this.toClientError(lastError, attempted ? undefined : provider)
+  }
+
+  /**
+   * Record "this account cannot serve this model" in the account's provider
+   * metadata so the pool's model filter skips it. Best effort: a metadata write
+   * must never fail the request that already failed upstream.
+   */
+  private rememberModelDenial(account: Account, upstreamModel: string): void {
+    try {
+      let meta: Record<string, unknown> = {}
+      if (account.providerMetadataJson) {
+        const parsed = JSON.parse(account.providerMetadataJson) as unknown
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          meta = parsed as Record<string, unknown>
+        }
+      }
+      const denied = Array.isArray(meta.deniedModels)
+        ? meta.deniedModels.filter((m): m is string => typeof m === 'string')
+        : []
+      if (denied.includes(upstreamModel)) return
+      this.ctx.store.patchAccount(account.id, {
+        providerMetadataJson: JSON.stringify({ ...meta, deniedModels: [...denied, upstreamModel] }),
+        updatedAt: this.ctx.now(),
+      })
+    } catch {
+      // metadata is an optimisation hint only; ignore malformed legacy values
+    }
   }
 
   /** Wraps a provider stream: reports success/failure, freezes failover. */

@@ -48,7 +48,7 @@ export function isProtocolErrorKind(kind: string): kind is ExtensionErrorKind {
   const known: readonly string[] = [
     'AUTH_INVALID', 'TOKEN_EXPIRED', 'RATE_LIMIT', 'QUOTA_EXHAUSTED',
     'TIMEOUT', 'TRANSPORT', 'UPSTREAM_5XX', 'TERMINAL', 'EMPTY_RESPONSE',
-    'NEEDS_CAPTCHA', 'NEEDS_MANUAL', 'PROTOCOL_VIOLATION',
+    'NEEDS_CAPTCHA', 'NEEDS_MANUAL', 'MODEL_NOT_ALLOWED', 'PROTOCOL_VIOLATION',
     // the Core↔Extension hop, not the provider account
     'EXTENSION_AUTH',
   ]
@@ -65,7 +65,11 @@ export function isExtensionAuthFailure(body: ExtensionErrorBody): boolean {
 }
 
 /** Validate + normalize an extension error body into Core's UpstreamError. */
-export function extensionErrorToUpstreamError(body: ExtensionErrorBody, provider: string): UpstreamError {
+export function extensionErrorToUpstreamError(
+  body: ExtensionErrorBody,
+  provider: string,
+  transportStatus?: number,
+): UpstreamError {
   // EXTENSION_AUTH is an infrastructure failure: surface it as TRANSPORT so the
   // existing failover path handles it without touching account credentials.
   // The original kind is preserved in `detail` for diagnosis/audit.
@@ -78,6 +82,10 @@ export function extensionErrorToUpstreamError(body: ExtensionErrorBody, provider
     kind,
     message: body.error.message,
     status: body.error.httpStatus,
+    // The HTTP status of the extension response itself. Callers that need to
+    // tell "this optional route does not exist" (404) from "the provider said
+    // 404" must read this, never `status`.
+    responseStatus: transportStatus,
     provider,
     retryAfterMs: body.error.retryAfterMs,
     detail: body.error.kind === 'EXTENSION_AUTH'

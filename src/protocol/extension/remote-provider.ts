@@ -125,11 +125,12 @@ export class RemoteExtensionClient {
       // non-JSON error body
     }
     if (body && typeof body.error?.kind === 'string') {
-      return extensionErrorToUpstreamError(body, this.baseUrl)
+      return extensionErrorToUpstreamError(body, this.baseUrl, res.status)
     }
     return new UpstreamError({
       kind: 'TRANSPORT',
       message: `extension returned a non-protocol error body (http ${res.status})`,
+      responseStatus: res.status,
     })
   }
 
@@ -407,7 +408,12 @@ export class RemoteProvider implements Provider {
             const started = await client.beginAccountLogin(input.accountId)
             loginUrl = started.authorizationUrl ?? undefined
           } catch (err) {
-            const notSupported = err instanceof UpstreamError && err.status === 404
+            // 404 means the extension has no second phase (one-shot login or a
+            // non-URL flow such as Loomy SMS). Read the transport status, not
+            // `status`: the latter is the provider's own code from the body,
+            // which a route-missing error body never carries.
+            const notSupported = err instanceof UpstreamError
+              && (err.responseStatus === 404 || err.status === 404)
             if (!notSupported) throw err
           }
         }
@@ -428,7 +434,12 @@ export class RemoteProvider implements Provider {
         const res = await client.accountDetail(accountId)
         const a = res.account
         if (a.status === 'active') {
-          return { done: true, success: true, credential: { storedInExtension: true } }
+          return {
+            done: true,
+            success: true,
+            credential: { storedInExtension: true },
+            ...(a.metadata ? { providerMetadata: a.metadata } : {}),
+          }
         }
         if (a.status === 'auth_failed') return { done: true, success: false, error: a.lastError ?? 'auth failed' }
         return { done: false }
@@ -485,6 +496,13 @@ export class RemoteProvider implements Provider {
       async healthCheck(): Promise<{ ok: boolean; error?: string }> {
         const health = await client.fetchHealth()
         return { ok: health.status === 'healthy' }
+      },
+      // Extensions own their account rows; Core mirrors the non-secret metadata
+      // (plan + model entitlement) so account selection can use it.
+      async syncAccountMetadata(_ctx: ProviderCtx, account: Account): Promise<Record<string, unknown> | undefined> {
+        const res = await client.accountDetail(account.id)
+        const metadata = res.account.metadata
+        return metadata && Object.keys(metadata).length > 0 ? metadata : undefined
       },
       // The extension holds the real credential and its own account rows, so
       // Core's local flag is not enough: mirror the operator's decision there.

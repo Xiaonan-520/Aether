@@ -106,6 +106,12 @@ Mode wiring: an auto-solved token is preferred on first send; on a challenge
 the pool is tried before falling back to the manual single-flight wait, so
 `auto` degrades gracefully to `manual` when the pool cannot serve.
 
+Solves run in a dedicated worker thread (`solver-worker.ts`). The SDK keeps
+running after its promise settles and can raise a benign rejection; keeping that
+inside the worker means the extension's main thread never installs a global
+`unhandledRejection` handler, so unrelated errors stay visible. The worker's
+diagnostics are reported through `recentGuestRejections()`.
+
 ### auto mode env vars
 
 | Variable | Default | Meaning |
@@ -139,6 +145,18 @@ the pool is tried before falling back to the manual single-flight wait, so
 | `ZCODE_API_BASE` | `https://zcode.z.ai/api/v1` | Upstream API base (test override) |
 | `ZCODE_REQUEST_TIMEOUT_MS` | `120000` | Upstream chat timeout |
 | `ZCODE_CAPTCHA_WAIT_MS` | `60000` | How long a challenged chat waits for a human token |
+| `ZCODE_CAPTCHA_MODE` | `auto` | `auto` / `manual` / `off` (see the captcha section) |
+| `ZCODE_APP_VERSION` | `3.19.1` | Client version reported upstream (bump without a rebuild) |
+| `ZCODE_AUTO_CLAIM` | `1` | `0` disables automated plan claiming |
+| `ZCODE_AUTO_CLAIM_PLAN_ID` | — | Claim only this plan id |
+| `ZCODE_AUTO_CLAIM_POLL_MS` | `300000` | Campaign poll interval |
+| `ZCODE_AUTO_CLAIM_COOLDOWN_MS` | `600000` | Backoff after a transient claim failure |
+
+Every variable above is declared in `runtime.env` of the manifest, so the
+Extension Manager forwards operator overrides into the container. Values are
+validated: booleans accept `1/0/true/false/yes/no/on/off`, durations must be
+positive integers, and anything unrecognised falls back to the default shown
+here rather than to `0`.
 
 ## Deploy
 

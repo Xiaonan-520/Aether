@@ -243,6 +243,9 @@ export class AccountPool {
    * a false negative would silently remove a working account.
    */
   static supportsModel(account: Account, model: string): boolean {
+    if (deniedModelsOf(account).some((entry) => entry === model || entry.endsWith(`::${model}`))) {
+      return false
+    }
     const declared = declaredModelsOf(account)
     if (declared === null) return true
     if (declared.length === 0) return false
@@ -373,6 +376,28 @@ export type { ModelRateLimit }
  * not declare one (unknown → eligible), and a (possibly empty) array when it
  * does.
  */
+/**
+ * Models this account is known to be *not* entitled to.
+ *
+ * Written by the chat failover path when upstream answers with the provider's
+ * "model not allowed" code. A denial is account-scoped, so the pool skips the
+ * account for that model instead of failing the whole request. Unknown/missing
+ * metadata means "no denials" — the conservative default is to try.
+ */
+function deniedModelsOf(account: Account): string[] {
+  if (!account.providerMetadataJson) return []
+  let meta: unknown
+  try {
+    meta = JSON.parse(account.providerMetadataJson)
+  } catch {
+    return []
+  }
+  if (!meta || typeof meta !== 'object') return []
+  const denied = (meta as { deniedModels?: unknown }).deniedModels
+  if (!Array.isArray(denied)) return []
+  return denied.filter((value): value is string => typeof value === 'string' && value.length > 0)
+}
+
 function declaredModelsOf(account: Account): string[] | null {
   if (!account.providerMetadataJson) return null
   let meta: unknown

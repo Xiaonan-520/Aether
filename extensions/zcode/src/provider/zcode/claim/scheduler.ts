@@ -39,6 +39,12 @@ export interface ClaimSchedulerDeps {
   config: ClaimSchedulerConfig
   log?: (message: string) => void
   now?: () => number
+  /**
+   * Called after every tick with the outcome plus the new hold deadline.
+   * The runtime uses it to project real claim state (last outcome, next
+   * attempt) instead of leaving `running: true` as the only truth.
+   */
+  onTick?: (result: TickResult, holdUntil: number) => void
 }
 
 export type TickResult =
@@ -52,6 +58,7 @@ export type TickResult =
 export class ClaimScheduler {
   private stopped = false
   private holdUntil = 0
+  private lastTickAt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly now: () => number
   private readonly log: (message: string) => void
@@ -63,6 +70,15 @@ export class ClaimScheduler {
 
   isStopped(): boolean {
     return this.stopped
+  }
+
+  /** Next attempt instant (ms). 0 = run immediately. */
+  getHoldUntil(): number {
+    return this.holdUntil
+  }
+
+  getLastTickAt(): number {
+    return this.lastTickAt
   }
 
   start(): void {
@@ -80,6 +96,13 @@ export class ClaimScheduler {
 
   /** One poll→claim cycle. Exposed for tests; `start()` drives it on a timer. */
   async tick(): Promise<TickResult> {
+    const result = await this.runTick()
+    this.lastTickAt = this.now()
+    this.deps.onTick?.(result, this.holdUntil)
+    return result
+  }
+
+  private async runTick(): Promise<TickResult> {
     if (this.stopped) return { action: 'stopped' }
     const nowMs = this.now()
     if (nowMs < this.holdUntil) return { action: 'skipped_hold' }

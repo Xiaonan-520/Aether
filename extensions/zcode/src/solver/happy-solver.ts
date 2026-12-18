@@ -1648,7 +1648,7 @@ const _reusePool: { dom: DomHandle | null; solves: number; lastUsedAt: number } 
 const REUSE_MAX_SOLVES = Number(process.env.CAPTCHA_REUSE_MAX_SOLVES || 8);
 const REUSE_MAX_IDLE_MS = Number(process.env.CAPTCHA_REUSE_MAX_IDLE_MS || 120_000);
 
-/** 最近被求解期护栏吞掉的 guest rejection（只保留摘要，不含敏感数据）。 */
+/** 最近由求解 worker 上报的异步错误摘要（不含敏感数据）。 */
 const _guestRejections: string[] = [];
 
 function takeReusableWindow(): DomHandle | null {
@@ -1707,41 +1707,23 @@ function guestErrorSummary(w: HappyDomWindow, max = 4): string {
   }
 }
 
-/**
- * 求解期间吞掉 SDK 的良性 unhandled rejection。
- *
- * happy-dom 的 `w.eval()` 跑在宿主 realm 的 Promise 上，所以 guest 侧
- * `window.addEventListener("unhandledrejection")` 永远收不到（实测命中 0 次），
- * 只有宿主 `process` 能看到。SDK 在 solve 已经 resolve 之后还会继续内部采集
- * 并抛 `TypeError`，没人接管就是 Node 进程级错误：单测表现为"全部 passed 但
- * 退出码 1"，生产上是噪音日志甚至按部署策略重启。
- *
- * 只接管求解窗口内的 rejection，并且只记录不打印；dispose() 恢复现场，避免把
- * 应用其它部分的真实未处理 rejection 一起吞掉（无监听者时保持原行为）。
- */
-function installGuestRejectionGuard(): { dispose: () => void } {
-  const swallowed: string[] = [];
-  const handler = (reason: unknown): void => {
-    const err = reason instanceof Error ? reason : undefined;
-    const entry = `${err?.name ?? "Error"}: ${err?.message ?? String(reason)}`;
-    if (swallowed.length < 8) swallowed.push(entry);
-    _guestRejections.push(entry);
-    if (_guestRejections.length > 8) _guestRejections.shift();
-  };
-  process.on("unhandledRejection", handler);
-  return {
-    dispose(): void {
-      process.off("unhandledRejection", handler);
-      if (swallowed.length > 0 && process.env.CAPTCHA_DEBUG_REJECTIONS === "1") {
-        logOnce("warn", `[captcha] 求解期间吞掉 ${swallowed.length} 个良性 rejection: ${swallowed[0]}`);
-      }
-    },
-  };
-}
 
-/** 最近求解期间被吞掉的 guest rejection（供测试/运维观测，最多 8 条）。 */
+/**
+ * 最近由求解 worker 上报的异步错误摘要（供测试/运维观测，最多 8 条）。
+ *
+ * 求解器不再在宿主 process 上装 `unhandledRejection` 监听器 —— 那会连带吞掉
+ * 其它业务的未处理异常。隔离由 worker 承担，这里只保存它主动上报的摘要。
+ */
 export function recentGuestRejections(): readonly string[] {
   return _guestRejections;
+}
+
+/** Worker 上报异步错误时调用（隔离边界之外的唯一写入点）。 */
+export function noteGuestRejections(entries: readonly string[]): void {
+  for (const entry of entries) {
+    if (_guestRejections.length >= 8) _guestRejections.shift();
+    _guestRejections.push(entry);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1775,8 +1757,6 @@ export async function solveTraceless(opts: SolveOptions): Promise<string> {
   // 当进程级错误：单测里表现为"全部 passed + 退出码 1"，生产里是会打一条噪音
   // 甚至按部署策略重启。这里在求解期间挂一个带作用域的护栏，只吞 SDK 区间内
   // 的 rejection，且只记录不打印；求解失败仍由上面的 catch 走正常错误路径。
-  const rejectionGuard = installGuestRejectionGuard();
-
   try {
     // 等 SDK 就绪
     await waitFor(() => typeof (w as Record<string, unknown>).initAliyunCaptcha === "function", timeoutMs, 50);
@@ -1882,7 +1862,6 @@ export async function solveTraceless(opts: SolveOptions): Promise<string> {
     }
     throw err;
   } finally {
-    rejectionGuard.dispose();
     if (!keepWindow) {
       if (_reusePool.dom === dom) _reusePool.dom = null;
       destroyDom(w);

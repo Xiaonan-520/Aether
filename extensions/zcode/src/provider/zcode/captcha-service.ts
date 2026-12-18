@@ -17,7 +17,8 @@
 import { CaptchaTokenPool } from '../../solver/token-pool.js'
 import { CpuGovernor } from '../../solver/cpu-governor.js'
 import { withRetry, RetryBudgetExhaustedError } from '../../solver/retry.js'
-import { setSolverLogger, shutdownSolver, solverStats } from '../../solver/happy-solver.js'
+import { setSolverLogger, solverStats } from '../../solver/happy-solver.js'
+import { createIsolatedSolver, type IsolatedSolver } from '../../solver/solver-isolated.js'
 import { errors } from '../../protocol/errors.js'
 import { DEFAULT_CAPTCHA_CONFIG, type ZCodeCaptchaConfig } from './captcha-config.js'
 
@@ -44,6 +45,8 @@ export class CaptchaService {
   private pool: CaptchaTokenPool | null = null
   private governor: CpuGovernor | null = null
   private warming: Promise<void> | null = null
+  /** 求解隔离边界：SDK 的异步异常只影响 worker，不污染扩展主线程。 */
+  private solver: IsolatedSolver | null = null
   private log: (level: 'info' | 'warn' | 'error', msg: string) => void
 
   constructor(private readonly config: CaptchaServiceConfig) {
@@ -67,6 +70,12 @@ export class CaptchaService {
       throw errors.needsCaptcha('captcha pool warming failed previously')
     }
     this.warming = (async () => {
+      const solver = createIsolatedSolver({
+        maxWorkers: this.config.solveConcurrency ?? 2,
+        taskTimeoutMs: (this.config.solveTimeoutMs ?? 30_000) * 2,
+        log: this.log,
+      })
+      this.solver = solver
       const pool = new CaptchaTokenPool({
         scene: cfg.sceneId,
         region: cfg.region,
@@ -76,6 +85,7 @@ export class CaptchaService {
         concurrency: this.config.solveConcurrency ?? 2,
         solveRetries: this.config.solveRetries ?? 3,
         solveTimeoutMs: this.config.solveTimeoutMs ?? 30_000,
+        solve: (opts) => solver.solve(opts),
         onIpBlock: (reason) => {
           this.log('error', `captcha IP block risk: ${reason} — suspending solves`)
           try {
@@ -106,6 +116,8 @@ export class CaptchaService {
       await this.warming
     } catch (err) {
       this.warming = null
+      await this.solver?.shutdown().catch(() => undefined)
+      this.solver = null
       throw err
     }
     if (this.pool) return this.pool
@@ -173,7 +185,8 @@ export class CaptchaService {
     } catch {
       /* ignore */
     }
-    shutdownSolver()
+    await this.solver?.shutdown().catch(() => undefined)
+    this.solver = null
     this.pool = null
     this.governor = null
   }

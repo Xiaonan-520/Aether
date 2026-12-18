@@ -24,9 +24,27 @@ export const MANIFEST: ExtensionManifest = {
   runtime: {
     port: 8080,
     healthPath: '/health',
+    // Operator-tunable knobs. The Manager only forwards env it finds declared
+    // here, so anything an operator is expected to override (captcha mode,
+    // auto-claim, poll cadence, client version) must be listed — otherwise the
+    // documented switches silently never reach the container.
     env: [
       { name: 'LOG_LEVEL', required: false, default: 'info' },
       { name: 'ZCODE_CAPTCHA_WAIT_MS', required: false, default: '60000' },
+      { name: 'ZCODE_CAPTCHA_MODE', required: false, default: 'auto' },
+      { name: 'ZCODE_CAPTCHA_SCENE_ID', required: false },
+      { name: 'ZCODE_CAPTCHA_REGION', required: false },
+      { name: 'ZCODE_CAPTCHA_PREFIX', required: false },
+      { name: 'ZCODE_CAPTCHA_POOL_MIN', required: false, default: '5' },
+      { name: 'ZCODE_CAPTCHA_POOL_MAX', required: false, default: '20' },
+      { name: 'ZCODE_CAPTCHA_SOLVE_CONCURRENCY', required: false, default: '2' },
+      { name: 'ZCODE_CAPTCHA_SOLVE_TIMEOUT_MS', required: false, default: '30000' },
+      { name: 'ZCODE_CAPTCHA_CPU_LIMIT_PCT', required: false, default: '70' },
+      { name: 'ZCODE_APP_VERSION', required: false, default: '3.19.1' },
+      { name: 'ZCODE_AUTO_CLAIM', required: false, default: '1' },
+      { name: 'ZCODE_AUTO_CLAIM_PLAN_ID', required: false },
+      { name: 'ZCODE_AUTO_CLAIM_POLL_MS', required: false, default: '300000' },
+      { name: 'ZCODE_AUTO_CLAIM_COOLDOWN_MS', required: false, default: '600000' },
     ],
     volumes: [{ name: 'state', mountPath: '/data', purpose: 'encrypted credentials + login sessions' }],
     resources: { memory: '256Mi', cpus: '0.5' },

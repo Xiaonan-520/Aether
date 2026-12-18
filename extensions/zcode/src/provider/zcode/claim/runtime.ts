@@ -14,7 +14,7 @@ import type { Logger } from '../../../util/logger.js'
 import type { AppConfig } from '../../../util/config.js'
 import type { Store, ZCodeCredentialRecord, AccountRow } from '../../../storage/store.js'
 import { createClaimClient } from './client.js'
-import { ClaimScheduler } from './scheduler.js'
+import { ClaimScheduler, type TickResult } from './scheduler.js'
 import type { ClaimOutcome } from './types.js'
 
 export interface ClaimRuntimeOptions {
@@ -32,8 +32,14 @@ export interface ClaimRuntimeOptions {
 export interface ClaimState {
   accountId: string
   running: boolean
+  /** Last automatic or manual attempt result, when one happened. */
   lastOutcome?: ClaimOutcome
+  /** Next automatic attempt instant (ms). 0/undefined = not scheduled. */
   holdUntil?: number
+  /** Last time the scheduler completed a tick (ms). */
+  lastTickAt?: number
+  /** Why the scheduler is not running (login required, disabled, ...). */
+  stoppedReason?: string
 }
 
 /**
@@ -70,7 +76,13 @@ export class AutoClaimRuntime {
     if (existing && !existing.isStopped()) return
 
     const scheduler = new ClaimScheduler({
-      getJwt: async () => this.credentialFor(row.id)?.jwt_token,
+      // Re-check enablement on every tick: setEnabled() must not depend on the
+      // in-flight/queued timer having been cancelled in time.
+      getJwt: async () => {
+        const current = this.opts.store.getAccount(row.id)
+        if (!current || !current.enabled) return undefined
+        return this.credentialFor(row.id)?.jwt_token
+      },
       createClient: (jwt) => createClaimClient({
         origin: this.origin(),
         jwt,
@@ -90,6 +102,7 @@ export class AutoClaimRuntime {
         // Keep claim decisions visible without flooding the request log.
         this.opts.logger.info('claim', { account_id: row.id, message })
       },
+      onTick: (result, holdUntil) => this.recordTick(row.id, result, holdUntil),
       ...(this.opts.now ? { now: this.opts.now } : {}),
     })
 
@@ -98,18 +111,50 @@ export class AutoClaimRuntime {
     scheduler.start()
   }
 
-  /** Stop claiming for one account (e.g. deleted or disabled). */
+  /**
+   * Project one scheduler tick into the state snapshot so the Console sees
+   * real outcomes (including automatic claims) instead of only "running".
+   */
+  private recordTick(accountId: string, result: TickResult, holdUntil: number): void {
+    const previous = this.states.get(accountId) ?? { accountId, running: true }
+    const next: ClaimState = { ...previous, holdUntil }
+    if (result.action === 'claimed') {
+      next.lastOutcome = { ok: true, planId: result.planId, ...(result.startsAt !== undefined ? { startsAt: result.startsAt } : {}), ...(result.endsAt !== undefined ? { endsAt: result.endsAt } : {}) }
+    } else if (result.action === 'failed') {
+      next.lastOutcome = result.outcome
+      if (result.outcome.failureKind === 'login_required') {
+        next.running = false
+        next.stoppedReason = 'login_required'
+      }
+    } else if (result.action === 'error') {
+      // Transport/preview errors are not claim outcomes; keep the last known
+      // outcome and only move the retry deadline.
+      this.opts.logger.warn('claim.tick.error', { account_id: accountId, error: result.message })
+    }
+    this.states.set(accountId, next)
+  }
+
+  /** Stop claiming for one account (e.g. deleted, disabled or app shutdown). */
   stopAccount(accountId: string): void {
-    this.schedulers.get(accountId)?.stop()
+    const scheduler = this.schedulers.get(accountId)
+    scheduler?.stop()
     this.schedulers.delete(accountId)
     const state = this.states.get(accountId)
-    if (state) state.running = false
+    if (state) {
+      state.running = false
+      state.holdUntil = 0
+      if (state.stoppedReason === undefined) state.stoppedReason = 'stopped'
+    }
   }
 
   stopAll(): void {
     for (const scheduler of this.schedulers.values()) scheduler.stop()
     this.schedulers.clear()
-    for (const state of this.states.values()) state.running = false
+    for (const state of this.states.values()) {
+      state.running = false
+      state.holdUntil = 0
+      if (state.stoppedReason === undefined) state.stoppedReason = 'shutdown'
+    }
   }
 
   /** Snapshot for the health/manifest surface and the manual-claim action. */
@@ -156,11 +201,8 @@ export class AutoClaimRuntime {
     }
 
     const outcome = await client.claim(targetPlanId, captcha)
-    this.states.set(accountId, {
-      accountId,
-      running: this.schedulers.has(accountId),
-      lastOutcome: outcome,
-    })
+    const previous = this.states.get(accountId) ?? { accountId, running: this.schedulers.has(accountId) }
+    this.states.set(accountId, { ...previous, lastOutcome: outcome })
     return outcome
   }
 

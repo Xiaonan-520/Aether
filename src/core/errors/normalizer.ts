@@ -143,6 +143,8 @@ export function toOpenAiStatus(error: UpstreamError): number {
     case 'NEEDS_CAPTCHA':
     case 'NEEDS_MANUAL':
       return 503
+    case 'MODEL_NOT_ALLOWED':
+      return 400
     case 'TERMINAL':
       return 400
     default:
@@ -160,6 +162,7 @@ export function toOpenAiErrorBody(error: UpstreamError): Record<string, unknown>
     TIMEOUT: 'timeout',
     TRANSPORT: 'upstream_error',
     UPSTREAM_5XX: 'upstream_error',
+    MODEL_NOT_ALLOWED: 'invalid_request_error',
     TERMINAL: 'invalid_request_error',
     EMPTY_RESPONSE: 'upstream_error',
     NEEDS_CAPTCHA: 'manual_action_required',

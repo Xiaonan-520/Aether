@@ -68,12 +68,25 @@ export async function startApp(
   })
   autoClaim.startAll()
 
-  const handleSignal = (): void => {
-    registry.abortAll()
-    server.close(() => {
+  let closing: Promise<void> | null = null
+  /** One idempotent shutdown path shared by signals and explicit close(). */
+  const shutdown = (): Promise<void> => {
+    if (closing) return closing
+    closing = (async () => {
+      // Stop the claim timers FIRST: a tick firing after the database closed
+      // would keep backing off against a dead handle.
+      autoClaim.stopAll()
+      registry.abortAll()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      await provider.shutdownCaptcha()
       store.close()
-      process.exit(0)
-    })
+    })()
+    return closing
+  }
+
+  const handleSignal = (): void => {
+    void shutdown().finally(() => process.exit(0))
+    // Hard deadline in case an in-flight stream never settles.
     setTimeout(() => process.exit(0), 3000).unref()
   }
   process.once('SIGINT', handleSignal)
@@ -84,12 +97,7 @@ export async function startApp(
     provider: provider,
     store: store,
     registry: registry,
-    close: async () => {
-      registry.abortAll()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-      await provider.shutdownCaptcha()
-      store.close()
-    },
+    close: shutdown,
   }
 }
 

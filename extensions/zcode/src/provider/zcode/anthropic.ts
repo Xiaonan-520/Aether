@@ -131,8 +131,55 @@ interface AnthropicEvent {
   error?: { message?: string }
 }
 
+/**
+ * Merge one Anthropic usage block into a running total for THIS request.
+ *
+ * `input_tokens` is reported once (message_start) and `output_tokens` is
+ * cumulative across message_delta events, so taking the max is correct and
+ * idempotent — summing would double-count repeated or replayed events.
+ */
+export function mergeUsage(
+  acc: { promptTokens: number; completionTokens: number },
+  usage: { promptTokens?: number; completionTokens?: number } | undefined,
+): void {
+  if (!usage) return
+  const prompt = usage.promptTokens
+  const completion = usage.completionTokens
+  if (typeof prompt === 'number' && Number.isFinite(prompt) && prompt > acc.promptTokens) {
+    acc.promptTokens = prompt
+  }
+  if (typeof completion === 'number' && Number.isFinite(completion) && completion > acc.completionTokens) {
+    acc.completionTokens = completion
+  }
+}
+
+/**
+ * Fold a whole event list into one request total (test/utility entry point).
+ * Unknown events are ignored; only usage-bearing events contribute.
+ */
+export function extractTokenUsage(
+  events: ReadonlyArray<Record<string, unknown>>,
+): { promptTokens: number; completionTokens: number } {
+  const total = { promptTokens: 0, completionTokens: 0 }
+  for (const event of events) {
+    const chunk = anthropicEventToChunk(event as never)
+    if (chunk?.usage) mergeUsage(total, chunk.usage)
+  }
+  return total
+}
+
 /** One Anthropic SSE event → canonical chunk (or undefined when ignorable). */
 export function anthropicEventToChunk(event: AnthropicEvent): ChatChunk | undefined {
+  // message_start carries the request's INPUT usage; later message_delta events
+  // only report cumulative output. Dropping this event lost every input token.
+  if (event.type === 'message_start') {
+    const usage = event.message?.usage ?? event.usage
+    if (!usage) return undefined
+    return {
+      text: '',
+      usage: { promptTokens: usage.input_tokens, completionTokens: usage.output_tokens },
+    }
+  }
   if (event.type === 'content_block_delta' && event.delta) {
     if (event.delta.type === 'text_delta' && typeof event.delta.text === 'string') {
       return { text: event.delta.text }

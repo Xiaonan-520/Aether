@@ -15,6 +15,7 @@ export type UpstreamErrorKind =
   | 'TRANSPORT'        // network / DNS / connect; retryable (fast)
   | 'UPSTREAM_5XX'     // temporary server error; limited retry
   | 'TERMINAL'         // business rejection / bad request / unsupported
+  | 'MODEL_NOT_ALLOWED' // this account's plan does not include the model; switch accounts
   | 'EMPTY_RESPONSE'   // upstream returned nothing usable
   | 'NEEDS_CAPTCHA'    // upstream requires a captcha the gateway will not auto-solve
   | 'NEEDS_MANUAL'     // human action required (sms, captcha, re-login, unclaimable)
@@ -22,6 +23,13 @@ export type UpstreamErrorKind =
 export class UpstreamError extends Error {
   readonly kind: UpstreamErrorKind
   readonly status?: number
+  /**
+   * HTTP status of the failing hop itself (the extension response for remote
+   * providers). Kept apart from `status`, which carries the provider's own
+   * upstream status inside the error body — the two differ for extension-level
+   * 404/5xx and must not be conflated.
+   */
+  readonly responseStatus?: number
   readonly provider?: string
   readonly retryAfterMs?: number
   /** machine-safe detail (no secrets) */
@@ -31,6 +39,7 @@ export class UpstreamError extends Error {
     kind: UpstreamErrorKind
     message: string
     status?: number
+    responseStatus?: number
     provider?: string
     retryAfterMs?: number
     detail?: string
@@ -40,6 +49,7 @@ export class UpstreamError extends Error {
     this.name = 'UpstreamError'
     this.kind = opts.kind
     this.status = opts.status
+    this.responseStatus = opts.responseStatus
     this.provider = opts.provider
     this.retryAfterMs = opts.retryAfterMs
     this.detail = opts.detail

@@ -76,6 +76,8 @@ ZCode 有 `coding-plan` 和 `start-plan`（试用/周末包）两种账号。两
 
 ZCode 的试用/周末套餐按"先到先得"发放，账号光有 JWT 还不够，必须**领取（claim）**才生效。扩展默认开启自动领取：每个账号一个调度器，默认每 5 分钟轮询活动（`ZCODE_AUTO_CLAIM_POLL_MS`），发现可领套餐立刻用 solver 产生的 captcha 令牌去领；`already_claimed` / `quota_exhausted` 会挂起到套餐 `ends_at`，瞬时失败按 `ZCODE_AUTO_CLAIM_COOLDOWN_MS` 退避，`login_required` 停止该账号的调度。`ZCODE_AUTO_CLAIM=0` 可整体关闭；运维也可用 `POST /v1/actions/claim-plan` 手动领取一次并查看失败原因。
 
+套餐与模型权限会随账号投影一起同步到 Core（账号元数据的 `plan` / `models`）：池子按账号套餐筛选，试用账号不会被选去跑付费模型；上游仍以 `3006` 拒绝时按账号级处理并切换下一个可用账号，而不是让整个请求失败。额度账本按套餐窗口（活动 plan id + 结束时间）隔离，新套餐从零开始；上游没有消费计数时，本地推算的剩余量标为 `estimate`，不会把账号误判为耗尽。
+
 Core 不再持有任何 zcode captcha 状态——旧的 `/captcha/zcode` 页面与 `/api/accounts/zcode/captcha` 提交端点已随迁移移入扩展。
 
 ### Qoder 加密推理

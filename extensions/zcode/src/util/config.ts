@@ -42,11 +42,33 @@ export interface AppConfig {
   autoClaimCooldownMs: number
 }
 
-function intEnv(name: string, fallback: number): number {
-  const raw = process.env[name]
+/**
+ * Read a positive integer from the *provided* environment object.
+ *
+ * Reading `process.env` here silently ignored the injected map (tests, Manager
+ * overrides) and made configuration untestable. Invalid values fall back to the
+ * documented default; the caller decides whether that is acceptable.
+ */
+function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min = 1): number {
+  const raw = env[name]
   if (raw === undefined || raw === '') return fallback
   const value = Number.parseInt(raw, 10)
-  return Number.isFinite(value) ? value : fallback
+  return Number.isFinite(value) && value >= min ? value : fallback
+}
+
+/** 0/1/false/true, defaulting to `fallback` for anything unrecognised. */
+function boolEnv(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const raw = env[name]?.trim().toLowerCase()
+  if (raw === undefined || raw === '') return fallback
+  if (['1', 'true', 'yes', 'on'].includes(raw)) return true
+  if (['0', 'false', 'no', 'off'].includes(raw)) return false
+  return fallback
+}
+
+/** Non-empty trimmed string or undefined. */
+function strEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const value = env[name]?.trim()
+  return value !== undefined && value.length > 0 ? value : undefined
 }
 
 function parseCaptchaMode(raw: string | undefined): 'manual' | 'auto' | 'off' {
@@ -59,30 +81,30 @@ function parseCaptchaMode(raw: string | undefined): 'manual' | 'auto' | 'off' {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
-    port: intEnv('PORT', 8080),
-    host: env.HOST ?? '0.0.0.0',
+    port: intEnv(env, 'PORT', 8080),
+    host: strEnv(env, 'HOST') ?? '0.0.0.0',
     authToken: env.GATEWAY_EXTENSION_TOKEN ?? (env.EXTENSION_AUTH_TOKEN === '' ? undefined : env.EXTENSION_AUTH_TOKEN),
     extensionId: env.GATEWAY_EXTENSION_ID,
-    dataDir: env.DATA_DIR ?? '/data',
+    dataDir: strEnv(env, 'DATA_DIR') ?? '/data',
     logLevel: parseLogLevel(env.LOG_LEVEL),
-    upstreamApiBase: env.ZCODE_API_BASE ?? 'https://zcode.z.ai/api/v1',
-    requestTimeoutMs: intEnv('ZCODE_REQUEST_TIMEOUT_MS', 120_000),
-    stateRequestTimeoutMs: intEnv('ZCODE_STATE_REQUEST_TIMEOUT_MS', 15_000),
-    captchaWaitMs: intEnv('ZCODE_CAPTCHA_WAIT_MS', 60_000),
+    upstreamApiBase: strEnv(env, 'ZCODE_API_BASE') ?? 'https://zcode.z.ai/api/v1',
+    requestTimeoutMs: intEnv(env, 'ZCODE_REQUEST_TIMEOUT_MS', 120_000),
+    stateRequestTimeoutMs: intEnv(env, 'ZCODE_STATE_REQUEST_TIMEOUT_MS', 15_000),
+    captchaWaitMs: intEnv(env, 'ZCODE_CAPTCHA_WAIT_MS', 60_000),
     captchaMode: parseCaptchaMode(env.ZCODE_CAPTCHA_MODE),
-    captchaSceneId: env.ZCODE_CAPTCHA_SCENE_ID,
-    captchaRegion: env.ZCODE_CAPTCHA_REGION,
-    captchaPrefix: env.ZCODE_CAPTCHA_PREFIX,
-    captchaPoolMin: intEnv('ZCODE_CAPTCHA_POOL_MIN', 5),
-    captchaPoolMax: intEnv('ZCODE_CAPTCHA_POOL_MAX', 20),
-    captchaSolveConcurrency: intEnv('ZCODE_CAPTCHA_SOLVE_CONCURRENCY', 2),
-    captchaSolveTimeoutMs: intEnv('ZCODE_CAPTCHA_SOLVE_TIMEOUT_MS', 30_000),
-    captchaCpuLimitPercent: intEnv('ZCODE_CAPTCHA_CPU_LIMIT_PCT', 70),
-    appVersion: env.ZCODE_APP_VERSION?.trim() || '3.19.1',
+    captchaSceneId: strEnv(env, 'ZCODE_CAPTCHA_SCENE_ID'),
+    captchaRegion: strEnv(env, 'ZCODE_CAPTCHA_REGION'),
+    captchaPrefix: strEnv(env, 'ZCODE_CAPTCHA_PREFIX'),
+    captchaPoolMin: intEnv(env, 'ZCODE_CAPTCHA_POOL_MIN', 5),
+    captchaPoolMax: intEnv(env, 'ZCODE_CAPTCHA_POOL_MAX', 20),
+    captchaSolveConcurrency: intEnv(env, 'ZCODE_CAPTCHA_SOLVE_CONCURRENCY', 2),
+    captchaSolveTimeoutMs: intEnv(env, 'ZCODE_CAPTCHA_SOLVE_TIMEOUT_MS', 30_000),
+    captchaCpuLimitPercent: intEnv(env, 'ZCODE_CAPTCHA_CPU_LIMIT_PCT', 70, 0),
+    appVersion: strEnv(env, 'ZCODE_APP_VERSION') ?? '3.19.1',
     // Reference defaults: claim.enabled=true, auto=true, 5 min poll / 10 min cooldown.
-    autoClaim: env.ZCODE_AUTO_CLAIM !== '0',
-    autoClaimPlanId: env.ZCODE_AUTO_CLAIM_PLAN_ID?.trim() || undefined,
-    autoClaimPollMs: intEnv('ZCODE_AUTO_CLAIM_POLL_MS', 300_000),
-    autoClaimCooldownMs: intEnv('ZCODE_AUTO_CLAIM_COOLDOWN_MS', 600_000),
+    autoClaim: boolEnv(env, 'ZCODE_AUTO_CLAIM', true),
+    autoClaimPlanId: strEnv(env, 'ZCODE_AUTO_CLAIM_PLAN_ID'),
+    autoClaimPollMs: intEnv(env, 'ZCODE_AUTO_CLAIM_POLL_MS', 300_000, 1_000),
+    autoClaimCooldownMs: intEnv(env, 'ZCODE_AUTO_CLAIM_COOLDOWN_MS', 600_000, 1_000),
   }
 }

@@ -19,6 +19,7 @@ export const UPSTREAM_ERROR_KINDS = [
   'EMPTY_RESPONSE',
   'NEEDS_CAPTCHA',
   'NEEDS_MANUAL',
+  'MODEL_NOT_ALLOWED',
 ] as const
 
 export type UpstreamErrorKind = (typeof UPSTREAM_ERROR_KINDS)[number]
@@ -55,6 +56,7 @@ const KIND_STATUS: Record<ExtensionErrorKind, number> = {
   EMPTY_RESPONSE: 502,
   NEEDS_CAPTCHA: 409,
   NEEDS_MANUAL: 409,
+  MODEL_NOT_ALLOWED: 400,
   PROTOCOL_VIOLATION: 400,
 }
 
@@ -70,6 +72,7 @@ const KIND_RETRYABLE: Record<ExtensionErrorKind, boolean> = {
   EMPTY_RESPONSE: false,
   NEEDS_CAPTCHA: false,
   NEEDS_MANUAL: false,
+  MODEL_NOT_ALLOWED: false,
   PROTOCOL_VIOLATION: false,
 }
 
@@ -85,6 +88,7 @@ const KIND_MESSAGE: Record<ExtensionErrorKind, string> = {
   EMPTY_RESPONSE: 'upstream returned an empty response',
   NEEDS_CAPTCHA: 'upstream requires a captcha',
   NEEDS_MANUAL: 'human action required',
+  MODEL_NOT_ALLOWED: 'this account is not entitled to the requested model',
   PROTOCOL_VIOLATION: 'protocol contract violated',
 }
 
@@ -162,6 +166,7 @@ export const errors = {
   tokenExpired: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('TOKEN_EXPIRED', m, o),
   rateLimit: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('RATE_LIMIT', m, o),
   quotaExhausted: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('QUOTA_EXHAUSTED', m, o),
+  modelNotAllowed: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('MODEL_NOT_ALLOWED', m, o),
   timeout: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('TIMEOUT', m, o),
   transport: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('TRANSPORT', m, o),
   upstream5xx: (m?: string, o?: ExtensionErrorOptions) => new ExtensionProtocolError('UPSTREAM_5XX', m, o),

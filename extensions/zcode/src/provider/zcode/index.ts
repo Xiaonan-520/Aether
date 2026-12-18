@@ -32,8 +32,8 @@ import { CaptchaService } from './captcha-service.js'
 import type { Fetcher } from './upstream-auth.js'
 import { fetchQuotaRaw } from './upstream-quota.js'
 import type { AutoClaimRuntime } from './claim/runtime.js'
-import { anthropicEventToChunk, fromAnthropicResponse, toAnthropicBody, type ZCodePlan } from './anthropic.js'
-import { detectPlanFromBilling } from './plan.js'
+import { anthropicEventToChunk, fromAnthropicResponse, mergeUsage, toAnthropicBody, type ZCodePlan } from './anthropic.js'
+import { detectPlanFromBilling, modelAllowedForPlan, PLAN_MODELS } from './plan.js'
 
 export interface ProviderOptions {
   config: AppConfig
@@ -67,6 +67,8 @@ export class ZCodeProvider {
   private readonly sessions = new Map<string, LoginSession>()
   /** 登录轮询单飞（修复点 2）：同账号并发 GET 共享一次上游 poll */
   private readonly loginInFlight = new Map<string, Promise<void>>()
+  /** 套餐探测单飞：同账号并发首次聊天只付一次 billing 往返 */
+  private readonly planProbes = new Map<string, Promise<void>>()
   private readonly captcha: ZCodeCaptchaManager
   /** Optional: only present when `startApp` wired the claim runtime. */
   private autoClaim: AutoClaimRuntime | undefined
@@ -279,7 +281,7 @@ export class ZCodeProvider {
   private recordUsage(accountId: string, usage: { promptTokens?: number; completionTokens?: number } | undefined): void {
     const total = (usage?.promptTokens ?? 0) + (usage?.completionTokens ?? 0)
     if (!Number.isFinite(total) || total <= 0) return
-    const key = usageKey(accountId)
+    const key = usageKey(accountId, this.usageWindowOf(accountId))
     const previous = Number(this.opts.store.kvGet(key) ?? '0')
     const next = (Number.isFinite(previous) ? previous : 0) + total
     this.opts.store.kvSet(key, String(next))
@@ -288,7 +290,7 @@ export class ZCodeProvider {
 
   /** Tokens metered for the account's current plan window, or null if none yet. */
   private meteredUsage(accountId: string): number | null {
-    const raw = this.opts.store.kvGet(usageKey(accountId))
+    const raw = this.opts.store.kvGet(usageKey(accountId, this.usageWindowOf(accountId)))
     if (raw === undefined || raw === '') return null
     const value = Number(raw)
     return Number.isFinite(value) ? value : null
@@ -310,6 +312,46 @@ export class ZCodeProvider {
     return stored === 'start-plan' ? 'start-plan' : 'coding-plan'
   }
 
+  /** Plan window the metered usage belongs to (set by the last billing read). */
+  private usageWindowOf(accountId: string): string {
+    return this.opts.store.kvGet(windowKey(accountId)) ?? 'unknown'
+  }
+
+  /**
+   * Make sure the account's plan is known before shaping a request.
+   *
+   * Unknown accounts used to default to coding-plan, which loses the first
+   * request of every trial account (upstream 3012). Probing is single-flight
+   * per account and best-effort: if billing is unreachable the request still
+   * proceeds with the cached/default plan, and the normal quota scan retries.
+   */
+  private async ensurePlanKnown(accountId: string): Promise<void> {
+    if (this.opts.store.kvGet(planKey(accountId)) !== undefined) return
+    const existing = this.planProbes.get(accountId)
+    if (existing) return existing
+    const attempt = this.probePlan(accountId).finally(() => this.planProbes.delete(accountId))
+    this.planProbes.set(accountId, attempt)
+    return attempt
+  }
+
+  private async probePlan(accountId: string): Promise<void> {
+    const credential = this.opts.store.getCredential(accountId)
+    if (!credential || !hasUsableCredential(credential)) return
+    try {
+      const raw = await fetchQuotaRaw(credential, this.fetcher, this.apiBase, this.meteredUsage(accountId))
+      this.rememberPlan(accountId, raw)
+    } catch (err) {
+      this.opts.logger.warn('plan.probe.failed', { account_id: accountId, error: (err as Error).message })
+    }
+  }
+
+  /** Persist the plan + usage window a billing read proved. */
+  private rememberPlan(accountId: string, raw: Awaited<ReturnType<typeof fetchQuotaRaw>>): void {
+    const detected = detectPlanFromBilling(raw.billing)
+    if (detected) this.opts.store.kvSet(planKey(accountId), detected)
+    if (raw.usageWindow) this.opts.store.kvSet(windowKey(accountId), raw.usageWindow)
+  }
+
   /** Client version the upstream sees; configurable so a bump needs no rebuild. */
   private appVersion(): string {
     return this.opts.config.appVersion
@@ -329,8 +371,19 @@ export class ZCodeProvider {
   async chat(req: ExtensionChatRequest, ctx: ChatRuntimeContext): Promise<ChatResult> {
     const credential = this.requireCredential(ctx.accountId)
     const upstreamModel = MODEL_NAME_MAP[bareModel(req.model)] ?? bareModel(req.model)
+    // A brand-new account has no plan cache yet. Shape the request only after
+    // the plan is known — sending coding-plan shape for a start-plan account is
+    // rejected with 3012 and the request would be lost.
+    await this.ensurePlanKnown(ctx.accountId)
+    const plan = this.planOf(ctx.accountId)
+    if (!modelAllowedForPlan(plan, bareModel(req.model))) {
+      throw errors.modelNotAllowed(
+        `account ${ctx.accountId} is on ${plan}; model ${bareModel(req.model)} is not entitled`,
+        { detail: { plan, model: bareModel(req.model) } },
+      )
+    }
     try {
-      const response = await this.sendWithRetry(credential, { ...req, stream: false }, upstreamModel, this.planOf(ctx.accountId), ctx.signal)
+      const response = await this.sendWithRetry(credential, { ...req, stream: false }, upstreamModel, plan, ctx.signal)
       let payload: Record<string, unknown>
       try {
         payload = (await response.json()) as Record<string, unknown>
@@ -348,9 +401,17 @@ export class ZCodeProvider {
   async *chatStream(req: ExtensionChatRequest, ctx: ChatRuntimeContext): AsyncIterable<ChatChunk> {
     const credential = this.requireCredential(ctx.accountId)
     const upstreamModel = MODEL_NAME_MAP[bareModel(req.model)] ?? bareModel(req.model)
+    await this.ensurePlanKnown(ctx.accountId)
+    const plan = this.planOf(ctx.accountId)
+    if (!modelAllowedForPlan(plan, bareModel(req.model))) {
+      throw errors.modelNotAllowed(
+        `account ${ctx.accountId} is on ${plan}; model ${bareModel(req.model)} is not entitled`,
+        { detail: { plan, model: bareModel(req.model) } },
+      )
+    }
     let response: Response
     try {
-      response = await this.sendWithRetry(credential, { ...req, stream: true }, upstreamModel, this.planOf(ctx.accountId), ctx.signal)
+      response = await this.sendWithRetry(credential, { ...req, stream: true }, upstreamModel, plan, ctx.signal)
     } catch (err) {
       throw toProtocol(err)
     }
@@ -359,6 +420,10 @@ export class ZCodeProvider {
     const decoder = new TextDecoder()
     let buffer = ''
     let sawFinish = false
+    // Anthropic streams report input tokens once on message_start and output
+    // tokens cumulatively on later events. Track both per request and meter a
+    // single total when the stream ends (or is aborted with partial data).
+    const streamUsage = { promptTokens: 0, completionTokens: 0 }
     try {
       for (;;) {
         if (ctx.signal?.aborted) throw errors.transport('request cancelled locally')
@@ -377,9 +442,7 @@ export class ZCodeProvider {
                 const chunk = anthropicEventToChunk(event)
                 if (chunk) {
                   if (chunk.finishReason) sawFinish = true
-                  // Streamed turns report usage on the final event; meter it
-                  // exactly like a non-streaming response.
-                  if (chunk.usage) this.recordUsage(ctx.accountId, chunk.usage)
+                  if (chunk.usage) mergeUsage(streamUsage, chunk.usage)
                   yield chunk
                 }
               } catch (err) {
@@ -393,6 +456,10 @@ export class ZCodeProvider {
       }
     } finally {
       reader.cancel().catch(() => undefined)
+      this.recordUsage(ctx.accountId, {
+        promptTokens: streamUsage.promptTokens,
+        completionTokens: streamUsage.completionTokens,
+      })
     }
     if (!sawFinish) yield { text: '', finishReason: 'stop' }
   }
@@ -554,6 +621,11 @@ export class ZCodeProvider {
     this.opts.store.saveCredential(accountId, credential)
     this.opts.store.setAccountStatus(accountId, 'active')
     if (credential.nickname) this.opts.store.setDisplayName(accountId, credential.nickname)
+    // A credential imported at runtime must start claiming now, not after the
+    // next process restart. Replace any previous scheduler so a swapped JWT is
+    // picked up by the new closure.
+    this.autoClaim?.stopAccount(accountId)
+    this.autoClaim?.startAccount(this.opts.store.getAccount(accountId)!)
     return { accepted: true, status: 'active' }
   }
 
@@ -576,6 +648,15 @@ export class ZCodeProvider {
       status = 'pending'
     }
     this.opts.store.setAccountStatus(accountId, status)
+    // Keep the claim scheduler aligned with the operator's decision; otherwise
+    // a disabled account keeps claiming on its timer and a re-enabled one
+    // never resumes until a restart.
+    if (enabled) {
+      const refreshed = this.opts.store.getAccount(accountId)
+      if (refreshed) this.autoClaim?.startAccount(refreshed)
+    } else {
+      this.autoClaim?.stopAccount(accountId)
+    }
     return { accepted: true, status }
   }
 
@@ -591,6 +672,7 @@ export class ZCodeProvider {
     // 用配额端点做一次轻量健康检查（不改变凭据）
     try {
       const quota = await fetchQuotaRaw(credential, this.fetcher, this.apiBase, this.meteredUsage(accountId))
+      this.rememberPlan(accountId, quota)
       const status: AccountStatus = 'active'
       this.opts.store.setAccountStatus(accountId, status)
       return { status, refreshed: false, error: null }
@@ -613,7 +695,7 @@ export class ZCodeProvider {
 
   // ── models / quota ────────────────────────────────────
   async models(accountId: string): Promise<{ models: ProtocolModelInfo[]; source: string }> {
-    const cached = this.opts.store.getModelCache(accountId)
+    const cached = this.opts.store.getModelCache(modelCacheKey(accountId, this.planOf(accountId)))
     if (cached && Date.now() - cached.fetchedAt < MODEL_TTL_MS) {
       try {
         return { models: JSON.parse(cached.payload) as ProtocolModelInfo[], source: 'cached' }
@@ -623,12 +705,15 @@ export class ZCodeProvider {
     }
     // zcode 无公开模型发现端点：内置静态目录（与 Core 内置适配器一致），
     // 但缓存按账号写，未来接发现端点时不同账号的目录不会互相覆盖。
-    const models = ZCODE_MODELS.map((m) => ({
+    // An account only publishes the models its plan can actually call, so the
+    // Core pool never routes a paid model to a trial-only account.
+    const allowed = PLAN_MODELS[this.planOf(accountId)]
+    const models = ZCODE_MODELS.filter((m) => allowed.includes(m.id)).map((m) => ({
       id: m.id,
       name: m.name,
       capabilities: { vision: false, toolCall: true, streaming: true },
     }))
-    this.opts.store.putModelCache(accountId, JSON.stringify(models))
+    this.opts.store.putModelCache(modelCacheKey(accountId, this.planOf(accountId)), JSON.stringify(models))
     return { models, source: 'static' }
   }
 
@@ -654,12 +739,13 @@ export class ZCodeProvider {
     // The billing payload is also the only authoritative source for the
     // account's plan mode; persist it so chat requests can shape themselves
     // without paying for a billing round-trip.
-    const detected = detectPlanFromBilling(raw.billing)
-    if (detected) this.opts.store.kvSet(planKey(accountId), detected)
+    this.rememberPlan(accountId, raw)
     const snapshot: QuotaSnapshotV1 = {
       accountId,
       checkedAt: new Date(raw.lastUpdatedAt).toISOString(),
-      source: raw.known ? 'authoritative' : 'estimate',
+      // `remaining` derived from locally metered tokens is an estimate, even
+      // when the grant total itself came from upstream.
+      source: raw.known && raw.remainingSource !== 'local-estimate' ? 'authoritative' : 'estimate',
       resources: [
         {
           id: 'coding-plan',
@@ -670,7 +756,10 @@ export class ZCodeProvider {
           total: raw.total,
           used: null,
           resetAt: raw.resetAt ? new Date(raw.resetAt).toISOString() : null,
-          status: statusOf(raw),
+          // A locally estimated remaining must not flip the account to
+          // `exhausted` (that status gates routing in Core). Only an upstream
+          // counter may claim exhaustion; a local estimate is advisory.
+          status: statusOf(raw, raw.remainingSource),
         },
       ],
     }
@@ -680,9 +769,14 @@ export class ZCodeProvider {
 
   private project(row: AccountRow): ExtensionAccount {
     const credential = this.opts.store.getCredential(row.id)
+    const plan = this.planOf(row.id)
     const metadata: Record<string, unknown> = {
       credentialKind: credential?.jwt_token ? 'jwt_token' : credential?.api_key ? 'api_key' : 'none',
       authUrl: row.auth_url ?? null,
+      // Account-scoped model entitlement: Core's pool filters candidates with
+      // `models` and skips an account whose plan cannot serve the request.
+      plan,
+      models: [...PLAN_MODELS[plan]],
     }
     return {
       accountId: row.id,
@@ -701,12 +795,18 @@ export class ZCodeProvider {
 
 // ── helpers ───────────────────────────────────────────────
 
-function statusOf(raw: { known: boolean; remaining: number | null; total: number | null }): 'ok' | 'low' | 'exhausted' | 'unknown' {
+function statusOf(
+  raw: { known: boolean; remaining: number | null; total: number | null },
+  remainingSource: 'upstream' | 'local-estimate' | null,
+): 'ok' | 'low' | 'exhausted' | 'unknown' {
   if (!raw.known) return 'unknown'
-  if (raw.remaining !== null && raw.total !== null && raw.total > 0) {
-    if (raw.remaining <= 0) return 'exhausted'
-    if (raw.remaining / raw.total < 0.15) return 'low'
+  if (raw.remaining === null || raw.total === null || raw.total <= 0) return 'ok'
+  if (raw.remaining <= 0) {
+    // Only upstream can state "nothing left"; our own ledger cannot see other
+    // clients, so an estimate reports `low` instead of parking the account.
+    return remainingSource === 'upstream' ? 'exhausted' : 'low'
   }
+  if (raw.remaining / raw.total < 0.15) return 'low'
   return 'ok'
 }
 
@@ -769,9 +869,29 @@ function planKey(accountId: string): string {
  * kv key holding the tokens this extension served for an account. Scoped by
  * the current plan window so a new campaign starts fresh.
  */
-function usageKey(accountId: string): string {
-  return `usage:tokens:${accountId}`
+/** kv key holding the plan-window identity the ledger is scoped to. */
+function windowKey(accountId: string): string {
+  return `plan:window:${accountId}`
 }
+
+/**
+ * Tokens this extension served for an account inside ONE plan window.
+ *
+ * The window id comes from the billing payload (active plan ids + end instant),
+ * so a new campaign starts from zero instead of inheriting the previous
+ * window's spend. Legacy unscoped entries are not reused: an unknown window is
+ * a distinct bucket, never silently folded into the current one.
+ */
+function usageKey(accountId: string, window: string): string {
+  return `usage:tokens:${accountId}:${window}`
+}
+
+/** Model cache is plan-scoped: the same account's catalog changes with its plan. */
+function modelCacheKey(accountId: string, plan: ZCodePlan): string {
+  return `${accountId}:${plan}`
+}
+
+
 
 // ── 客户端身份常量 ─────────────────────────────────────────
 /**

@@ -24,6 +24,7 @@ export const UPSTREAM_ERROR_KINDS = [
   'EMPTY_RESPONSE',
   'NEEDS_CAPTCHA',
   'NEEDS_MANUAL',
+  'MODEL_NOT_ALLOWED',
 ] as const
 
 export type UpstreamErrorKind = (typeof UPSTREAM_ERROR_KINDS)[number]
@@ -64,6 +65,7 @@ const KIND_STATUS: Record<ExtensionErrorKind, number> = {
   EMPTY_RESPONSE: 502,
   NEEDS_CAPTCHA: 409,
   NEEDS_MANUAL: 409,
+  MODEL_NOT_ALLOWED: 400,
   PROTOCOL_VIOLATION: 400,
 }
 
@@ -79,6 +81,7 @@ const KIND_RETRYABLE: Record<ExtensionErrorKind, boolean> = {
   EMPTY_RESPONSE: false,
   NEEDS_CAPTCHA: false,
   NEEDS_MANUAL: false,
+  MODEL_NOT_ALLOWED: false,
   PROTOCOL_VIOLATION: false,
 }
 
@@ -150,6 +153,7 @@ function defaultMessage(kind: ExtensionErrorKind): string {
     EMPTY_RESPONSE: 'upstream returned an empty response',
     NEEDS_CAPTCHA: 'upstream requires a captcha',
     NEEDS_MANUAL: 'human action required',
+    MODEL_NOT_ALLOWED: 'this account is not entitled to the requested model',
     PROTOCOL_VIOLATION: 'protocol contract violated',
   }
   return messages[kind]
@@ -174,6 +178,7 @@ export const errors = {
   emptyResponse: (m?: string, o?: ProtocolErrorOptions) => new ProtocolError('EMPTY_RESPONSE', m, o),
   needsCaptcha: (m?: string, o?: ProtocolErrorOptions) => new ProtocolError('NEEDS_CAPTCHA', m, o),
   needsManual: (m?: string, o?: ProtocolErrorOptions) => new ProtocolError('NEEDS_MANUAL', m, o),
+  modelNotAllowed: (m?: string, o?: ProtocolErrorOptions) => new ProtocolError('MODEL_NOT_ALLOWED', m, o),
   protocolViolation: (m?: string, o?: ProtocolErrorOptions) => new ProtocolError('PROTOCOL_VIOLATION', m, o),
 } as const
 

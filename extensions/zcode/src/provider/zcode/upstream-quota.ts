@@ -15,6 +15,15 @@ export interface QuotaFetchResult {
   remaining: number | null
   total: number | null
   resetAt: number | null
+  /**
+   * Where `remaining` came from. `upstream` = the billing payload reported a
+   * counter; `local-estimate` = derived from tokens this extension metered
+   * against the reported grant (other clients are invisible to us). Callers
+   * must not label a local estimate as authoritative.
+   */
+  remainingSource: 'upstream' | 'local-estimate' | null
+  /** Stable identity of the plan window the metered usage belongs to. */
+  usageWindow: string | null
   lastUpdatedAt: number
   rawJson: string | null
   /**
@@ -46,7 +55,10 @@ export async function fetchQuotaRaw(
       fetcher(`${apiBase}/zcode-plan/billing/balance`, { headers }).catch(() => null),
     ])
     if (!billingRes.ok) {
-      return { known: false, remaining: null, total: null, resetAt: null, lastUpdatedAt: now, rawJson: null, billing: null }
+      return {
+        known: false, remaining: null, total: null, resetAt: null, remainingSource: null, usageWindow: null,
+        lastUpdatedAt: now, rawJson: null, billing: null,
+      }
     }
     const billing = (await billingRes.json()) as Record<string, unknown>
     const balance = balanceRes?.ok ? ((await balanceRes.json()) as Record<string, unknown>) : null
@@ -65,22 +77,32 @@ export async function fetchQuotaRaw(
     // Prefer the upstream counter when it exists; otherwise derive from the
     // locally metered usage against the grant. Never below zero, and never
     // guessed when nothing has been metered yet.
-    const remaining = upstreamRemaining !== null
-      ? upstreamRemaining
+    const remainingSource: QuotaFetchResult['remainingSource'] = upstreamRemaining !== null
+      ? 'upstream'
       : total !== null && usedTokens !== null
-        ? Math.max(0, total - usedTokens)
+        ? 'local-estimate'
+        : null
+    const remaining = remainingSource === 'upstream'
+      ? upstreamRemaining
+      : remainingSource === 'local-estimate'
+        ? Math.max(0, (total as number) - (usedTokens as number))
         : null
     return {
       known: remaining !== null || total !== null,
       remaining,
       total,
       resetAt,
+      remainingSource,
+      usageWindow: planTotals.window,
       lastUpdatedAt: now,
       rawJson: JSON.stringify({ billing, balance }),
       billing,
     }
   } catch {
-    return { known: false, remaining: null, total: null, resetAt: null, lastUpdatedAt: now, rawJson: null, billing: null }
+    return {
+      known: false, remaining: null, total: null, resetAt: null, remainingSource: null, usageWindow: null,
+      lastUpdatedAt: now, rawJson: null, billing: null,
+    }
   }
 }
 
@@ -88,12 +110,16 @@ export async function fetchQuotaRaw(
  * Sum `data.plans[].entitlements[].grant_units` for the active plans and take
  * the latest `ends_at`. Returns nulls when the payload has no plan list.
  */
-function sumPlanGrants(data: Record<string, unknown>): { total: number | null; resetAt: number | null } {
+function sumPlanGrants(
+  data: Record<string, unknown>,
+): { total: number | null; resetAt: number | null; window: string | null } {
   const plans = data.plans
-  if (!Array.isArray(plans) || plans.length === 0) return { total: null, resetAt: null }
+  if (!Array.isArray(plans) || plans.length === 0) return { total: null, resetAt: null, window: null }
   let total = 0
   let sawGrant = false
-  let resetAt: number | null = null
+  /** latest ends_at in MILLISECONDS — kept in ms so comparisons never mix units */
+  let resetAtMs: number | null = null
+  const windowIds: string[] = []
   for (const plan of plans as Array<Record<string, unknown>>) {
     if (typeof plan.status === 'string' && plan.status.toLowerCase() !== 'active') continue
     const entitlements = plan.entitlements
@@ -106,10 +132,22 @@ function sumPlanGrants(data: Record<string, unknown>): { total: number | null; r
         }
       }
     }
-    const endsAt = firstNumber(plan, ['ends_at', 'endsAt'])
-    if (endsAt !== null && (resetAt === null || endsAt > resetAt)) resetAt = endsAt * 1000
+    // ends_at is unix SECONDS upstream; convert once, compare in ms.
+    const endsAtSec = firstNumber(plan, ['ends_at', 'endsAt'])
+    const endsAtMs = endsAtSec === null ? null : endsAtSec * 1000
+    if (endsAtMs !== null && (resetAtMs === null || endsAtMs > resetAtMs)) resetAtMs = endsAtMs
+    const planId = plan.plan_id ?? plan.planId
+    if (typeof planId === 'string' && planId.trim().length > 0) windowIds.push(planId.trim())
   }
-  return { total: sawGrant ? total : null, resetAt }
+  return {
+    total: sawGrant ? total : null,
+    resetAt: resetAtMs,
+    // A window is identified by the active plan ids + the latest end instant.
+    // A campaign with no plan ids still gets a time-bounded identity.
+    window: windowIds.length > 0 || resetAtMs !== null
+      ? `${windowIds.sort().join('+')}@${resetAtMs ?? 0}`
+      : null,
+  }
 }
 
 function firstNumber(record: Record<string, unknown>, keys: string[]): number | null {

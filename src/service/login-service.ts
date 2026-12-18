@@ -140,6 +140,7 @@ export class LoginService {
       tokenExpiryAt: result.expiresAt ?? null,
       lastError: null,
       ...(result.displayName ? { displayName: result.displayName } : {}),
+      ...(result.providerMetadata ? { providerMetadataJson: JSON.stringify(result.providerMetadata) } : {}),
       updatedAt: this.ctx.now(),
     }
     this.ctx.store.patchAccount(loginId, patch)

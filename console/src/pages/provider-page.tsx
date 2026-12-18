@@ -8,9 +8,11 @@ import { toast } from 'sonner'
 import {
   api,
   ApiError,
+  normalizeProviderClaimStatus,
   type Account,
   type BeginLoginResult,
   type ConsoleProvider,
+  type ProviderClaimAccountState,
   type QuotaResource,
 } from '@/lib/api'
 import { useQuery, type QueryState } from '@/lib/use-query'
@@ -995,38 +997,46 @@ function QuotaAccountCard({
 function ClaimSection({ provider }: { provider: ConsoleProvider }) {
   const query = useQuery(() => api.providerClaims(provider.id), [provider.id])
   const jobs = query.data?.claims ?? []
+  const providerStates = normalizeProviderClaimStatus(query.data?.providerStatus)
   const claim = provider.claim
+  const coreManaged = provider.capabilities.supportsCredits
 
-  if (!provider.capabilities.supportsCredits) {
+  if (!coreManaged && providerStates.length === 0 && !query.loading) {
     return <Unsupported feature="Automatic credit claim" />
   }
 
   const recent = jobs.slice(0, 10)
   return (
     <div className="flex flex-col gap-4">
+      {query.error ? <SectionError message={query.error.message} onRetry={query.refetch} /> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
-            <DataPoint label="Scheduler job">credit_claim (core-managed)</DataPoint>
+            <DataPoint label="Scheduler job">
+              {coreManaged ? 'credit_claim (core-managed)' : 'plan claim (extension-managed)'}
+            </DataPoint>
             <p className="mt-1 text-xs text-muted-foreground">
-              The console does not trigger real check-ins directly — the scheduler owns polling,
-              idempotency and concurrency.
+              {coreManaged
+                ? 'The console does not trigger real check-ins directly — the scheduler owns polling, idempotency and concurrency.'
+                : 'This provider claims trial/weekend plans on its own timer inside the extension. Core only reads its state.'}
             </p>
           </CardContent>
         </Card>
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
             <DataPoint label="Latest recorded outcome">
-              {claim.hasHistory ? (
-                <span className="flex items-center gap-2">
-                  {claim.lastOutcome?.kind ?? 'unknown'}
-                  {claim.lastOutcome?.credit !== undefined ? (
-                    <span className="text-success">+{claim.lastOutcome.credit}</span>
-                  ) : null}
-                </span>
-              ) : (
-                <span className="text-muted-foreground">No attempt recorded</span>
-              )}
+              {providerStates.some((state) => state.lastOutcome)
+                ? renderClaimOutcome(providerStates.find((state) => state.lastOutcome)!.lastOutcome)
+                : claim.hasHistory ? (
+                  <span className="flex items-center gap-2">
+                    {claim.lastOutcome?.kind ?? 'unknown'}
+                    {claim.lastOutcome?.credit !== undefined ? (
+                      <span className="text-success">+{claim.lastOutcome.credit}</span>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">No attempt recorded</span>
+                )}
             </DataPoint>
             <p className="mt-1 text-xs text-muted-foreground">
               {claim.lastAttemptAt ? formatTime(claim.lastAttemptAt) : 'The scheduler has not attempted a claim for this provider yet.'}
@@ -1038,10 +1048,41 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
             <DataPoint label="Job history (latest 10)">
               {jobs.length > 0 ? `${jobs.length} recorded` : '—'}
             </DataPoint>
-            <p className="mt-1 text-xs text-muted-foreground">From the core job queue, not from the browser.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {coreManaged ? 'From the core job queue, not from the browser.' : 'Extension-managed claims do not write core jobs.'}
+            </p>
           </CardContent>
         </Card>
       </div>
+
+      {providerStates.length > 0 ? (
+        <Card className="py-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Account</TableHead>
+                <TableHead>State</TableHead>
+                <TableHead className="hidden md:table-cell">Last result</TableHead>
+                <TableHead className="hidden md:table-cell">Next attempt</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {providerStates.map((state) => (
+                <TableRow key={state.accountId}>
+                  <TableCell className="max-w-40 truncate font-mono text-xs">{state.accountId}</TableCell>
+                  <TableCell>{renderClaimState(state)}</TableCell>
+                  <TableCell className="hidden max-w-64 truncate text-xs md:table-cell">
+                    {state.error ?? renderClaimOutcome(state.lastOutcome)}
+                  </TableCell>
+                  <TableCell className="hidden text-sm md:table-cell">
+                    {state.running && state.holdUntil ? formatTime(state.holdUntil) : '—'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      ) : null}
 
       {recent.length > 0 ? (
         <Card className="py-0">
@@ -1055,28 +1096,28 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {recent.map((j) => {
-                const result = j.resultJson ? safeParse(j.resultJson) : null
+              {recent.map((job) => {
+                const result = job.resultJson ? safeParse(job.resultJson) : null
                 return (
-                  <TableRow key={j.id}>
-                    <TableCell className="max-w-40 truncate font-mono text-xs">{j.accountId ?? '—'}</TableCell>
+                  <TableRow key={job.id}>
+                    <TableCell className="max-w-40 truncate font-mono text-xs">{job.accountId ?? '—'}</TableCell>
                     <TableCell>
                       <Badge
                         variant="outline"
                         className={
-                          j.status === 'done'
+                          job.status === 'done'
                             ? 'text-success'
-                            : j.status === 'failed'
+                            : job.status === 'failed'
                               ? 'text-destructive'
                               : 'text-muted-foreground'
                         }
                       >
-                        {j.status}
+                        {job.status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="hidden text-sm md:table-cell">{formatTime(j.scheduledAt)}</TableCell>
+                    <TableCell className="hidden text-sm md:table-cell">{formatTime(job.scheduledAt)}</TableCell>
                     <TableCell className="hidden max-w-56 truncate text-xs text-muted-foreground md:table-cell">
-                      {result ? JSON.stringify(result) : (j.error ?? '—')}
+                      {result ? JSON.stringify(result) : (job.error ?? '—')}
                     </TableCell>
                   </TableRow>
                 )
@@ -1084,14 +1125,49 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
             </TableBody>
           </Table>
         </Card>
-      ) : (
+      ) : null}
+
+      {!coreManaged && providerStates.length === 0 && !query.loading ? (
         <p className="text-sm text-muted-foreground">
-          No credit_claim jobs recorded for this provider yet. They appear once the scheduler runs
-          them (every 30 minutes when the provider supports claiming).
+          The extension has not reported any claim state yet. It appears once automatic claiming runs
+          or an operator triggers a manual claim.
         </p>
-      )}
+      ) : null}
     </div>
   )
+}
+
+/** Compact badge for one extension-reported account state. */
+function renderClaimState(state: ProviderClaimAccountState) {
+  if (state.error) {
+    return <Badge variant="outline" className="text-destructive">unreachable</Badge>
+  }
+  if (state.running === false) {
+    return (
+      <Badge variant="outline" className="text-warning">
+        {state.stoppedReason ?? 'stopped'}
+      </Badge>
+    )
+  }
+  if (state.lastOutcome && state.lastOutcome.ok === false) {
+    return <Badge variant="outline" className="text-destructive">{state.lastOutcome.failureKind ?? 'failed'}</Badge>
+  }
+  if (state.lastOutcome?.ok) {
+    return <Badge variant="outline" className="text-success">claimed</Badge>
+  }
+  return <Badge variant="outline" className="text-muted-foreground">waiting</Badge>
+}
+
+/** One-line description of a claim outcome (success plan or failure reason). */
+function renderClaimOutcome(outcome: ProviderClaimAccountState['lastOutcome'] | undefined) {
+  if (!outcome) return '—'
+  if (outcome.ok) {
+    const ends = outcome.endsAt !== undefined ? ` until ${formatTime(outcome.endsAt * 1000)}` : ''
+    return `claimed ${outcome.planId ?? ''}${ends}`.trim()
+  }
+  return [outcome.failureKind, outcome.code !== undefined ? `(${outcome.code})` : '', outcome.message]
+    .filter((part) => part !== undefined && part !== '')
+    .join(' ')
 }
 
 function safeParse(json: string): unknown {

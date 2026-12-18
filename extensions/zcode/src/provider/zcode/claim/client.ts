@@ -250,13 +250,24 @@ export function createClaimClient(options: ClaimClientOptions): ClaimClient {
 
     async getMarketingPlans(signal?: AbortSignal): Promise<ClaimablePlan[]> {
       if (!deviceMid) return []
+      // The marketing face is OPTIONAL: a transport failure here (timeout, DNS,
+      // connection reset) must not discard a successful billing preview.
       const headers: Record<string, string> = {
         'X-Device-Mid': deviceMid,
         'X-Client-Language': language,
         'X-ZCode-App-Version': options.appVersion,
       }
       if (jwt) headers.Authorization = `Bearer ${jwt}`
-      const { status, json } = await request('GET', `/api/v1/marketing/touch?seq=${marketingSeq++}`, { headers, signal })
+      let status: number
+      let json: Record<string, unknown> | undefined
+      try {
+        ({ status, json } = await request('GET', `/api/v1/marketing/touch?seq=${marketingSeq++}`, { headers, signal }))
+      } catch (err) {
+        // Caller cancellation must still propagate; any other failure is a
+        // tolerable banner-face outage and must not hide the billing preview.
+        if (signal?.aborted) throw err
+        return []
+      }
       if (status < 200 || status >= 300 || (json?.code !== undefined && json.code !== 0)) {
         // Marketing failures never block enumeration.
         return []

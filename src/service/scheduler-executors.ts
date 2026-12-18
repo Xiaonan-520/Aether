@@ -52,6 +52,16 @@ export function registerSchedulerExecutors(
     if (!adapter?.ops.getQuota) return { skipped: 'unsupported' }
     const quota = await adapter.ops.getQuota(providerCtx(account.provider), account)
     store.patchAccount(account.id, { quotaJson: quota.rawJson, lastQuotaAt: quota.lastUpdatedAt })
+    // The same refresh is the natural moment to pick up plan/model changes the
+    // extension learned from billing (account-scoped routing metadata).
+    if (adapter.ops.syncAccountMetadata) {
+      try {
+        const metadata = await adapter.ops.syncAccountMetadata(providerCtx(account.provider), account)
+        if (metadata) store.patchAccount(account.id, { providerMetadataJson: JSON.stringify(metadata) })
+      } catch {
+        // metadata is a routing hint; a failure must not fail the quota job
+      }
+    }
     return { known: quota.known, remaining: quota.remaining }
   })
 

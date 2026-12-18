@@ -263,11 +263,19 @@ export function createExtensionServer(opts: RouterOptions) {
     const declared = MANIFEST.providers.some((p) => (p.actions ?? []).some((a) => a.id === actionId))
     if (!declared) throw errors.terminal(`undeclared action "${actionId}"`, { responseStatus: 404 })
     const body = await readJsonObject(ctx.req)
-    const accountId = typeof body.accountId === 'string' && body.accountId.length > 0
-      ? body.accountId
-      : typeof body.account_id === 'string' && body.account_id.length > 0
-        ? body.account_id
-        : undefined
+    // Actions arrive in two shapes: Core forwards `{ accountId, payload }`,
+    // while direct/legacy callers may post the action's own fields at the top
+    // level. Read the protocol envelope first, then fall back.
+    const payload = body.payload !== null && typeof body.payload === 'object' && !Array.isArray(body.payload)
+      ? body.payload as Record<string, unknown>
+      : undefined
+    const pickString = (...values: unknown[]): string | undefined => {
+      for (const value of values) {
+        if (typeof value === 'string' && value.length > 0) return value
+      }
+      return undefined
+    }
+    const accountId = pickString(body.accountId, body.account_id, payload?.accountId, payload?.account_id)
     if (actionId === 'submit-captcha') {
       const param = typeof body.verify_param === 'string' ? body.verify_param : ''
       if (!param) throw errors.terminal('verify_param is required', { responseStatus: 422 })
@@ -299,7 +307,7 @@ export function createExtensionServer(opts: RouterOptions) {
         target = accounts[0]?.accountId
       }
       if (!target) throw errors.terminal('no account to claim for', { responseStatus: 409 })
-      const planId = typeof body.plan_id === 'string' && body.plan_id.length > 0 ? body.plan_id : undefined
+      const planId = pickString(payload?.plan_id, body.plan_id, payload?.planId, body.planId)
       const outcome = await runtime.claimOnce(target, planId)
       logger.info('claim.action', {
         request_id: ctx.requestId,
@@ -316,8 +324,19 @@ export function createExtensionServer(opts: RouterOptions) {
         writeJson(ctx.res, 200, { enabled: false, accounts: [] })
         return
       }
+      // Report one row per account, not just per live scheduler: an account
+      // that was never started (disabled at boot, auto-claim off) still needs a
+      // visible state, otherwise the Console cannot tell "not claiming" from
+      // "no data".
       const states = runtime.list()
-      const filtered = accountId ? states.filter((s) => s.accountId === accountId) : states
+      const byAccount = new Map(states.map((state) => [state.accountId, state]))
+      const accounts = await provider.listAccounts()
+      const rows = accounts.map((account) => byAccount.get(account.accountId) ?? {
+        accountId: account.accountId,
+        running: false,
+        stoppedReason: runtime.enabled ? 'not_started' : 'disabled',
+      })
+      const filtered = accountId ? rows.filter((row) => row.accountId === accountId) : rows
       writeJson(ctx.res, 200, { enabled: runtime.enabled, accounts: filtered })
       return
     }

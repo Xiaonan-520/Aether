@@ -55,6 +55,12 @@ export interface PollLoginResult {
   success?: boolean
   loginUrl?: string
   error?: string
+  /**
+   * Opaque, non-secret account metadata the provider learned during login
+   * (e.g. plan + model entitlement). Persisted into the account's
+   * providerMetadataJson so account selection can use it.
+   */
+  providerMetadata?: Record<string, unknown>
   /** when success: the credential payload to persist for the account */
   credential?: unknown
   /** when success: access-token expiry (ms) */
@@ -130,6 +136,13 @@ export interface ProviderOpsImpl {
   claimCredits?(ctx: ProviderCtx, account: Account): Promise<ClaimOutcome>
   /** lightweight health probe (auth validity / reachability) */
   healthCheck?(ctx: ProviderCtx, account: Account): Promise<{ ok: boolean; error?: string }>
+  /**
+   * Re-read the provider-owned account metadata (plan, model entitlement, …).
+   *
+   * Remote extensions own their account rows, so Core can only learn a plan
+   * change by asking. Returning undefined means "nothing to sync".
+   */
+  syncAccountMetadata?(ctx: ProviderCtx, account: Account): Promise<Record<string, unknown> | undefined>
   /**
    * Push an enable/disable decision to the provider's own account store.
    *

@@ -326,7 +326,7 @@ const chatDomain: SuiteDomain = {
       checks.push({ id: 'chat.result-shape', pass: typeof res.content === 'string' && typeof res.finishReason === 'string', message: 'content+finishReason present' })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      const structured = /AUTH_INVALID|RATE_LIMIT|QUOTA_EXHAUSTED|UPSTREAM_5XX|TERMINAL|TIMEOUT|TRANSPORT|NEEDS_/.test(message)
+      const structured = /AUTH_INVALID|RATE_LIMIT|QUOTA_EXHAUSTED|UPSTREAM_5XX|TERMINAL|MODEL_NOT_ALLOWED|TIMEOUT|TRANSPORT|NEEDS_/.test(message)
       checks.push({ id: 'chat.result-or-structured-error', pass: structured, message: structured ? `structured error (acceptable): ${message.slice(0, 120)}` : `unstructured failure: ${message.slice(0, 120)}` })
     }
     return checks
@@ -350,7 +350,7 @@ const streamingDomain: SuiteDomain = {
       checks.push({ id: 'streaming.chunk-shape', pass: chunksWellFormed, message: chunksWellFormed ? 'chunk frames carry text' : 'malformed chunk frames' })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      const structured = /AUTH_INVALID|RATE_LIMIT|QUOTA_EXHAUSTED|UPSTREAM_5XX|TERMINAL|TIMEOUT|TRANSPORT|NEEDS_/.test(message)
+      const structured = /AUTH_INVALID|RATE_LIMIT|QUOTA_EXHAUSTED|UPSTREAM_5XX|TERMINAL|MODEL_NOT_ALLOWED|TIMEOUT|TRANSPORT|NEEDS_/.test(message)
       checks.push({ id: 'streaming.frames-or-structured-error', pass: structured, message: structured ? `structured error (acceptable): ${message.slice(0, 120)}` : `unstructured failure: ${message.slice(0, 120)}` })
     }
     return checks
@@ -368,7 +368,7 @@ const errorsDomain: SuiteDomain = {
     }
     try {
       const res = await ctx.errorProbe() as { kind?: string; message?: string }
-      const known = ['AUTH_INVALID', 'TOKEN_EXPIRED', 'RATE_LIMIT', 'QUOTA_EXHAUSTED', 'TIMEOUT', 'TRANSPORT', 'UPSTREAM_5XX', 'TERMINAL', 'EMPTY_RESPONSE', 'NEEDS_CAPTCHA', 'NEEDS_MANUAL']
+      const known = ['AUTH_INVALID', 'TOKEN_EXPIRED', 'RATE_LIMIT', 'QUOTA_EXHAUSTED', 'TIMEOUT', 'TRANSPORT', 'UPSTREAM_5XX', 'TERMINAL', 'EMPTY_RESPONSE', 'NEEDS_CAPTCHA', 'NEEDS_MANUAL', 'MODEL_NOT_ALLOWED']
       checks.push({ id: 'errors.kind-in-enum', pass: res.kind !== undefined && known.includes(res.kind), message: res.kind ? `kind ${res.kind}` : 'no kind in error body' })
       const sanitized = typeof res.message === 'string' && !/bearer [a-z0-9-]{8,}|"access_token"/i.test(res.message)
       checks.push({ id: 'errors.sanitized-message', pass: sanitized, message: sanitized ? 'message clean' : 'possible credential leak in message' })
