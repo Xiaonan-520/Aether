@@ -23,16 +23,10 @@ import {
   storeToken,
   type AuthUser,
 } from '@/lib/api'
+import { copy } from '@/lib/copy'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 
 export const MIN_PASSWORD_LENGTH = 10
@@ -132,7 +126,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // Registration closed while this form was open. Carry the reason
           // into the sign-in screen — the register form is about to unmount,
           // so its local error state would be lost.
-          setNotice('An administrator already exists. Sign in instead.')
+          setNotice(copy.auth.alreadyExists)
           setPhase({ name: 'login' })
         }}
       />
@@ -205,15 +199,34 @@ function AuthShell({
   description: React.ReactNode
   children: React.ReactNode
 }) {
+  // No card around the form: the sign-in screen is a quiet centered column
+  // with the product mark above it, matching the sidebar's identity block.
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-6 pt-10 sm:pt-20">
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
+    <div className="mx-auto flex w-full max-w-sm flex-col justify-center gap-8 px-4 py-10 sm:py-24">
+      <div className="flex flex-col items-center gap-2.5 text-center">
+        <span className="flex size-10 items-center justify-center rounded-md bg-primary/12 text-primary">
+          <svg
+            viewBox="0 0 24 24"
+            className="size-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M12 2.5 3.5 7.2v9.6L12 21.5l8.5-4.7V7.2L12 2.5Z" />
+            <path d="M12 12.2 3.5 7.2m8.5 5 8.5-5m-8.5 5v9.3" />
+          </svg>
+        </span>
+        <span className="text-lg font-semibold">{copy.app.console}</span>
+        <p className="text-sm text-muted-foreground">{copy.app.tagline}</p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-base font-medium">{title}</h1>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      {children}
     </div>
   )
 }
@@ -251,7 +264,7 @@ function RegisterForm({
         onAlreadyExists()
         return
       }
-      setError(err instanceof Error ? err.message : 'Registration failed')
+      setError(err instanceof Error ? err.message : copy.auth.registerFailed)
     } finally {
       setBusy(false)
     }
@@ -259,18 +272,13 @@ function RegisterForm({
 
   return (
     <AuthShell
-      title="Create the administrator account"
-      description={
-        <>
-          This gateway has no administrator yet. Registration is open exactly once — after this
-          account is created, the public sign-up entry closes permanently.
-        </>
-      }
+      title={copy.auth.registerTitle}
+      description={copy.auth.registerDescription}
     >
       <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
         <Field
           id="reg-email"
-          label="Email"
+          label={copy.auth.email}
           type="email"
           autoComplete="username"
           placeholder="operator@example.com"
@@ -280,7 +288,7 @@ function RegisterForm({
         />
         <Field
           id="reg-password"
-          label="Password"
+          label={copy.auth.password}
           type="password"
           autoComplete="new-password"
           value={password}
@@ -289,23 +297,20 @@ function RegisterForm({
         />
         <Field
           id="reg-confirm"
-          label="Confirm password"
+          label={copy.auth.confirmPassword}
           type="password"
           autoComplete="new-password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           aria-invalid={mismatch || undefined}
         />
-        <p className="text-xs text-muted-foreground">
-          At least {MIN_PASSWORD_LENGTH} characters. Stored as a salted scrypt digest — never in
-          plaintext, never reversibly.
-        </p>
-        {tooShort ? <FormError>Password must be at least {MIN_PASSWORD_LENGTH} characters.</FormError> : null}
-        {mismatch ? <FormError>Passwords do not match.</FormError> : null}
+        <p className="text-xs text-muted-foreground">{copy.password.hint(MIN_PASSWORD_LENGTH)}</p>
+        {tooShort ? <FormError>{copy.password.tooShort(MIN_PASSWORD_LENGTH)}</FormError> : null}
+        {mismatch ? <FormError>{copy.password.mismatch}</FormError> : null}
         {error ? <FormError>{error}</FormError> : null}
         <Button type="submit" disabled={!canSubmit}>
           {busy ? <Spinner data-icon="inline-start" /> : null}
-          Create administrator
+          {copy.auth.registerSubmit}
         </Button>
       </form>
     </AuthShell>
@@ -350,11 +355,11 @@ function LoginForm({
       await onAuthenticated(session.token)
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
-        setError('Too many failed attempts. Wait a few minutes and try again.')
+        setError(copy.auth.tooManyAttempts)
       } else if (err instanceof ApiError && err.status === 401) {
-        setError('Email or password is incorrect.')
+        setError(copy.auth.invalid)
       } else {
-        setError(err instanceof Error ? err.message : 'Sign-in failed')
+        setError(err instanceof Error ? err.message : copy.auth.failed)
       }
     } finally {
       setBusy(false)
@@ -363,21 +368,17 @@ function LoginForm({
 
   return (
     <AuthShell
-      title="Sign in"
-      description={
-        showStatic
-          ? 'Use the static gateway admin token (GATEWAY_ADMIN_TOKEN). Intended for automation and bootstrap recovery.'
-          : 'Sign in with the administrator email and password.'
-      }
+      title={copy.auth.title}
+      description={showStatic ? copy.auth.tokenDescription : copy.auth.passwordDescription}
     >
       <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
         {showStatic ? (
           <Field
             id="login-static"
-            label="Admin token"
+            label={copy.auth.token}
             type="password"
             autoComplete="off"
-            placeholder="Paste GATEWAY_ADMIN_TOKEN"
+            placeholder={copy.auth.tokenPlaceholder}
             value={staticToken}
             onChange={(e) => setStaticToken(e.target.value)}
             autoFocus
@@ -386,7 +387,7 @@ function LoginForm({
           <>
             <Field
               id="login-email"
-              label="Email"
+              label={copy.auth.email}
               type="email"
               autoComplete="username"
               placeholder="operator@example.com"
@@ -396,7 +397,7 @@ function LoginForm({
             />
             <Field
               id="login-password"
-              label="Password"
+              label={copy.auth.password}
               type="password"
               autoComplete="current-password"
               value={password}
@@ -412,7 +413,7 @@ function LoginForm({
         {error ? <FormError>{error}</FormError> : null}
         <Button type="submit" disabled={busy || (showStatic ? !staticToken.trim() : !email.trim() || !password)}>
           {busy ? <Spinner data-icon="inline-start" /> : null}
-          Sign in
+          {copy.auth.signIn}
         </Button>
         <Button
           type="button"
@@ -423,7 +424,7 @@ function LoginForm({
             setError(null)
           }}
         >
-          {showStatic ? 'Use email and password' : 'Use a static admin token'}
+          {showStatic ? copy.auth.modePassword : copy.auth.modeToken}
         </Button>
       </form>
     </AuthShell>

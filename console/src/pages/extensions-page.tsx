@@ -24,18 +24,19 @@ import {
   healthState,
   installState,
   runtimeState,
-  SEVERITY_CLASS,
   type StatusView,
 } from '@/lib/status'
 import {
   describeExtensionError,
   describeStoredError,
 } from '@/lib/extension-errors'
+import { copy } from '@/lib/copy'
+import { StatusBadge, LabeledStatus, Notice } from '@/components/console/status'
+import { PageHeader } from '@/components/console/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -45,8 +46,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import {
   ArrowLeftIcon,
   PackageIcon,
@@ -111,7 +118,7 @@ export function ExtensionsPage({ onOpen }: { onOpen: (id: string) => void }) {
     setNotice(null)
     try {
       const res = await extensionsApi.reload(id)
-      setNotice(`已重新加载扩展「${id}」的模型服务（${res.providers.length} 项）。`)
+      setNotice(copy.extensions.reloadedWithId(id, res.providers.length))
       list.refetch()
     } catch (err) {
       setError(err)
@@ -124,55 +131,54 @@ export function ExtensionsPage({ onOpen }: { onOpen: (id: string) => void }) {
   const firstLoad = list.loading && !list.data
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">扩展管理</h1>
-          <p className="text-sm text-muted-foreground">
-            安装并管理扩展，以及它们提供的模型服务。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => list.refetch()}
-            disabled={list.loading}
-          >
-            <RefreshCwIcon data-icon="inline-start" /> 刷新
-          </Button>
-          <Button size="sm" onClick={() => setInstallOpen(true)} disabled={firstLoad}>
-            <PlusIcon data-icon="inline-start" /> 安装扩展
-          </Button>
-        </div>
-      </header>
+    <div className="flex flex-col">
+      <PageHeader
+        title={copy.extensions.title}
+        description={copy.extensions.description}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => list.refetch()}
+              disabled={list.loading}
+            >
+              <RefreshCwIcon data-icon="inline-start" /> {copy.common.refresh}
+            </Button>
+            <Button size="sm" onClick={() => setInstallOpen(true)} disabled={firstLoad}>
+              <PlusIcon data-icon="inline-start" /> {copy.extensions.install}
+            </Button>
+          </>
+        }
+      />
 
       {error ? (
         <ErrorNotice
-          title="操作没有完成"
+          title={copy.extensions.actionError}
           explanation={describeExtensionError(error)}
           onDismiss={() => setError(null)}
         />
       ) : null}
-      {notice ? <SuccessNotice text={notice} onDismiss={() => setNotice(null)} /> : null}
+      {notice ? (
+        <Notice tone="success" className="mb-4" onDismiss={() => setNotice(null)} dismissLabel={copy.common.close}>
+          {notice}
+        </Notice>
+      ) : null}
 
-      {firstLoad ? <LoadingCard text="正在加载扩展列表…" /> : null}
+      {firstLoad ? <LoadingCard text={copy.extensions.loading} /> : null}
 
       {!firstLoad && list.error ? (
         <ErrorNotice
-          title="无法加载扩展列表"
+          title={copy.extensions.loadError}
           explanation={describeExtensionError(list.error, 'load')}
           onRetry={() => list.refetch()}
         />
       ) : null}
 
       {!firstLoad && list.data && list.data.skipped > 0 ? (
-        <div
-          role="status"
-          className="rounded-lg border border-warning/25 bg-warning/12 p-3 text-sm text-warning"
-        >
-          有 {list.data.skipped} 条扩展记录无法读取，已跳过。请刷新；如果持续出现，请把这条信息提供给管理员。
-        </div>
+        <Notice tone="warning" className="mb-4">
+          {copy.extensions.skipped(list.data.skipped)}
+        </Notice>
       ) : null}
 
       {!firstLoad && list.data && extensions.length === 0 ? (
@@ -180,7 +186,7 @@ export function ExtensionsPage({ onOpen }: { onOpen: (id: string) => void }) {
       ) : null}
 
       {!firstLoad && extensions.length > 0 ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="-mx-3 flex flex-col">
           {extensions.map((ext) => (
             <ExtensionCard
               key={ext.extensionId}
@@ -207,7 +213,7 @@ export function ExtensionsPage({ onOpen }: { onOpen: (id: string) => void }) {
         onClose={() => setInstallOpen(false)}
         onInstalled={(id) => {
           setInstallOpen(false)
-          setNotice(`扩展「${id}」已安装并接入网关。`)
+          setNotice(copy.extensions.installed(id))
           list.refetch()
         }}
       />
@@ -239,94 +245,98 @@ function ExtensionCard({
   const canStop = ext.runtimeState !== 'stopped' && ext.installState !== 'failed'
 
   return (
-    <Card className="flex flex-col">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            className="min-w-0 text-left"
-            onClick={() => onOpen(ext.extensionId)}
-            aria-label={`查看 ${ext.name} 的详情`}
-          >
-            <CardTitle className="flex items-center gap-2 truncate text-base">
-              <PackageIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{ext.name}</span>
-            </CardTitle>
-            <CardDescription className="truncate">
-              {ext.version ? `版本 ${ext.version}` : '版本未知'}
-            </CardDescription>
-          </button>
-          <span
-            className={`rounded-full border px-2 py-0.5 text-xs font-medium ${SEVERITY_CLASS[inst.severity]}`}
-          >
-            {inst.label}
+    // A row, not a card: extensions are a list to scan, and the three states
+    // plus actions fit a two-line row without boxes inside boxes.
+    <div className="group flex flex-col gap-3 border-b border-border-subtle py-4 first:pt-1 last:border-0 hover:bg-muted/25">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 pl-3">
+        <button
+          type="button"
+          className="flex min-w-0 items-start gap-2.5 text-left"
+          onClick={() => onOpen(ext.extensionId)}
+          aria-label={copy.extensions.detail.viewDetail(ext.name)}
+        >
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm bg-secondary text-secondary-foreground">
+            <PackageIcon className="size-3.5" />
           </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-medium group-hover:text-primary">
+              {ext.name}
+            </span>
+            <span className="truncate text-2xs text-muted-foreground">
+              {ext.version ? `${copy.common.version} ${ext.version}` : copy.common.versionUnknown}
+            </span>
+          </span>
+        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <StatusBadge label={inst.label} severity={inst.severity} size="sm" />
+          <LabeledStatus
+            label={copy.extensions.status.runtime}
+            value={run.label}
+            severity={run.severity}
+            size="sm"
+          />
+          <LabeledStatus
+            label={copy.extensions.status.health}
+            value={health.label}
+            severity={health.severity}
+            size="sm"
+          />
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-1 flex-col gap-3">
-        <div className="flex flex-wrap gap-1.5 text-xs">
-          <span className={`rounded-full border px-2 py-0.5 ${SEVERITY_CLASS[run.severity]}`}>
-            运行状态：{run.label}
-          </span>
-          <span className={`rounded-full border px-2 py-0.5 ${SEVERITY_CLASS[health.severity]}`}>
-            健康状态：{health.label}
-          </span>
-          <span
-            className={`rounded-full border px-2 py-0.5 ${
-              ext.providersRegistered
-                ? 'border-success/25 bg-success/12 text-success'
-                : 'border-warning/25 bg-warning/12 text-warning'
-            }`}
-          >
-            {ext.providersRegistered ? '服务已接入' : '服务未接入'}
-          </span>
-        </div>
+      </div>
 
+      <div className="flex flex-col gap-2 pl-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {ext.providers.length === 0 ? (
-            <span className="text-xs text-muted-foreground">未提供模型服务</span>
+            <span className="text-2xs text-muted-foreground">{copy.extensions.status.noProviders}</span>
           ) : (
             <>
-              <span className="text-xs text-muted-foreground">模型服务：</span>
+              <span className="text-2xs text-muted-foreground">{copy.extensions.status.modelServices}：</span>
               {ext.providers.map((p) => (
-                <Badge key={p} variant="secondary" className="font-mono text-xs">
+                <Badge key={p} variant="secondary" className="font-mono text-2xs">
                   {p}
                 </Badge>
               ))}
             </>
           )}
+          {!ext.providersRegistered && ext.providers.length > 0 ? (
+            <StatusBadge
+              label={copy.extensions.status.notRegistered}
+              severity="warn"
+              size="sm"
+            />
+          ) : null}
         </div>
 
         {storedError ? (
-          <p className="line-clamp-2 text-xs text-destructive">{storedError.summary}</p>
+          <p className="line-clamp-2 text-2xs text-destructive">{storedError.summary}</p>
         ) : null}
         {!ext.complete ? (
-          <p className="text-xs text-warning">部分信息缺失，详情页会标明无法读取的项目。</p>
+          <p className="text-2xs text-warning">{copy.extensions.incompleteData}</p>
         ) : null}
 
-        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={() => onOpen(ext.extensionId)}>
-            查看详情
+            {copy.extensions.actions.view}
           </Button>
           {next === 'start' ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onAction('start')}>
-              <PlayIcon data-icon="inline-start" /> 启动
+              <PlayIcon data-icon="inline-start" /> {copy.extensions.actions.start}
             </Button>
           ) : null}
           {next === 'reload' ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={onReload}>
               {reloading ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
-              重载服务
+              {copy.extensions.actions.reload}
             </Button>
           ) : null}
           {next !== 'start' && canRestart ? (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAction('restart')}>
-              重启
+              {copy.extensions.actions.restart}
             </Button>
           ) : null}
           {canStop ? (
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAction('stop')}>
-              停止
+              {copy.extensions.actions.stop}
             </Button>
           ) : null}
           <Button
@@ -336,30 +346,28 @@ function ExtensionCard({
             disabled={busy}
             onClick={() => onAction('remove')}
           >
-            移除
+            {copy.extensions.actions.remove}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }
 
 function EmptyExtensions({ onInstall }: { onInstall: () => void }) {
   return (
-    <Card>
-      <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-        <PackageIcon className="size-6 text-muted-foreground" />
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">还没有安装扩展</p>
-          <p className="text-sm text-muted-foreground">
-            安装扩展后，它提供的模型服务会显示在这里。
-          </p>
-        </div>
-        <Button size="sm" onClick={onInstall}>
-          <PlusIcon data-icon="inline-start" /> 安装扩展
-        </Button>
-      </CardContent>
-    </Card>
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <PackageIcon />
+        </EmptyMedia>
+        <EmptyTitle>{copy.extensions.emptyTitle}</EmptyTitle>
+        <EmptyDescription>{copy.extensions.emptyDescription}</EmptyDescription>
+      </EmptyHeader>
+      <Button size="sm" onClick={onInstall}>
+        <PlusIcon data-icon="inline-start" /> {copy.extensions.install}
+      </Button>
+    </Empty>
   )
 }
 
@@ -420,14 +428,12 @@ function InstallDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>安装扩展</DialogTitle>
-          <DialogDescription>
-            填写扩展提供方给出的地址和版本号。网关会自动安装并启动扩展，全过程可能需要约一分钟。
-          </DialogDescription>
+          <DialogTitle>{copy.extensions.installTitle}</DialogTitle>
+          <DialogDescription>{copy.extensions.installDescription}</DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-3" onSubmit={submit}>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ext-repo">扩展包地址</Label>
+            <Label htmlFor="ext-repo">{copy.extensions.repoLabel}</Label>
             <Input
               id="ext-repo"
               placeholder="local/gateway-extension-minimax"
@@ -437,11 +443,11 @@ function InstallDialog({
               disabled={busy}
             />
             <p className="text-xs text-muted-foreground">
-              由扩展提供方提供，通常以 <code className="font-mono">local/gateway-extension-</code> 开头。
+              <code className="font-mono">local/gateway-extension-</code>
             </p>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ext-tag">版本号</Label>
+            <Label htmlFor="ext-tag">{copy.extensions.tagLabel}</Label>
             <Input
               id="ext-tag"
               placeholder="1.0.14"
@@ -449,9 +455,7 @@ function InstallDialog({
               onChange={(e) => setTag(e.target.value)}
               disabled={busy}
             />
-            <p className="text-xs text-muted-foreground">
-              请填写扩展提供方给出的明确版本号，不能使用 latest。
-            </p>
+            <p className="text-xs text-muted-foreground">{copy.extensions.tagHint}</p>
           </div>
           {explanation ? (
             <div
@@ -465,16 +469,16 @@ function InstallDialog({
           ) : null}
           {busy ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner /> 正在下载并启动扩展，请稍候…
+              <Spinner /> {copy.extensions.installing}
             </p>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close} disabled={busy}>
-              取消
+              {copy.common.cancel}
             </Button>
             <Button type="submit" disabled={busy || !repo.trim() || !tag.trim()}>
               {busy ? <Spinner data-icon="inline-start" /> : null}
-              安装
+              {copy.extensions.install}
             </Button>
           </DialogFooter>
         </form>
@@ -573,121 +577,126 @@ export function ExtensionDetailPage({ id, onBack }: { id: string; onBack: () => 
         <BackButton onBack={onBack} />
       </div>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight">
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-2.5">
             {ext.name}
-            <span
-              className={`rounded-full border px-2 py-0.5 text-xs font-medium ${SEVERITY_CLASS[inst.severity]}`}
-            >
-              {inst.label}
-            </span>
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            版本 {ext.version ?? '未知'} · 安装于 {formatInstalledAt(ext.installedAt)}
-          </p>
-          {ext.name !== ext.extensionId ? (
-            <p className="text-xs text-muted-foreground">扩展标识：<span className="font-mono">{ext.extensionId}</span></p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {next === 'start' ? (
-            <Button size="sm" disabled={busy} onClick={() => setConfirm({ verb: 'start', id: ext.extensionId })}>
-              <PlayIcon data-icon="inline-start" /> 启动
-            </Button>
-          ) : null}
-          {next !== 'start' && canRestart ? (
+            <StatusBadge label={inst.label} severity={inst.severity} size="sm" />
+          </span>
+        }
+        description={
+          <>
+            {copy.common.version} {ext.version ?? copy.common.versionUnknown} ·{' '}
+            {copy.extensions.detail.installedAt(formatInstalledAt(ext.installedAt))}
+            {ext.name !== ext.extensionId ? (
+              <span className="block">
+                {copy.extensions.detail.extensionIdLabel}：
+                <span className="font-mono">{ext.extensionId}</span>
+              </span>
+            ) : null}
+          </>
+        }
+        actions={
+          <>
+            {next === 'start' ? (
+              <Button size="sm" disabled={busy} onClick={() => setConfirm({ verb: 'start', id: ext.extensionId })}>
+                <PlayIcon data-icon="inline-start" /> {copy.extensions.actions.start}
+              </Button>
+            ) : null}
+            {next !== 'start' && canRestart ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirm({ verb: 'restart', id: ext.extensionId })}
+              >
+                <RotateCwIcon data-icon="inline-start" /> {copy.extensions.actions.restart}
+              </Button>
+            ) : null}
+            {canStop ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirm({ verb: 'stop', id: ext.extensionId })}
+              >
+                <SquareIcon data-icon="inline-start" /> {copy.extensions.actions.stop}
+              </Button>
+            ) : null}
+            {canReload ? (
+              <Button
+                size="sm"
+                variant={ext.providersRegistered ? 'outline' : 'default'}
+                disabled={busy || reloading}
+                onClick={() => void reload()}
+              >
+                {reloading ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
+                {copy.extensions.actions.reload}
+              </Button>
+            ) : null}
             <Button
               size="sm"
-              variant="outline"
+              variant="ghost"
+              className="text-destructive"
               disabled={busy}
-              onClick={() => setConfirm({ verb: 'restart', id: ext.extensionId })}
+              onClick={() => setConfirm({ verb: 'remove', id: ext.extensionId })}
             >
-              <RotateCwIcon data-icon="inline-start" /> 重启
+              <Trash2Icon data-icon="inline-start" /> {copy.extensions.actions.remove}
             </Button>
-          ) : null}
-          {canStop ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => setConfirm({ verb: 'stop', id: ext.extensionId })}
-            >
-              <SquareIcon data-icon="inline-start" /> 停止
-            </Button>
-          ) : null}
-          {canReload ? (
-            <Button
-              size="sm"
-              variant={ext.providersRegistered ? 'outline' : 'default'}
-              disabled={busy || reloading}
-              onClick={() => void reload()}
-            >
-              {reloading ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
-              重载服务
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-destructive"
-            disabled={busy}
-            onClick={() => setConfirm({ verb: 'remove', id: ext.extensionId })}
-          >
-            <Trash2Icon data-icon="inline-start" /> 移除
-          </Button>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {error ? (
         <ErrorNotice
-          title="操作没有完成"
+          title={copy.extensions.actionError}
           explanation={describeExtensionError(error)}
           onDismiss={() => setError(null)}
         />
       ) : null}
-      {notice ? <SuccessNotice text={notice} onDismiss={() => setNotice(null)} /> : null}
+      {notice ? (
+        <Notice tone="success" onDismiss={() => setNotice(null)} dismissLabel={copy.common.close}>
+          {notice}
+        </Notice>
+      ) : null}
 
       {!ext.complete ? (
         <Alert className="p-3">
           <TriangleAlertIcon />
-          <AlertTitle>部分信息缺失</AlertTitle>
+          <AlertTitle>{copy.extensions.incompleteTitle}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>网关返回的扩展信息不完整，标为“未知”的项目暂时无法显示。</span>
+            <span>{copy.extensions.incompleteDescription}</span>
             <Button size="sm" variant="outline" onClick={() => detail.refetch()} disabled={detail.loading}>
-              刷新
+              {copy.common.refresh}
             </Button>
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">当前状态</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          <StateStat label="安装状态" view={inst} hint="网关记录的安装结果" />
-          <StateStat label="运行状态" view={run} hint="扩展当前是否在运行" />
-          <StateStat label="健康状态" view={health} hint="扩展最近一次自检结果" />
-        </CardContent>
-      </Card>
+      <section aria-label={copy.extensions.detail.currentStatus}>
+        <div className="rule mb-4" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StateStat label={copy.extensions.status.install} view={inst} hint={copy.extensions.status.installHint} />
+          <StateStat label={copy.extensions.status.runtime} view={run} hint={copy.extensions.status.runtimeHint} />
+          <StateStat label={copy.extensions.status.health} view={health} hint={copy.extensions.status.healthHint} />
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">模型服务</CardTitle>
-          <CardDescription>
+      <section aria-label={copy.extensions.detail.modelServices}>
+        <div className="rule mb-4" />
+        <div className="flex flex-col gap-2.5">
+          <h2 className="text-base font-medium">{copy.extensions.detail.modelServices}</h2>
+          <p className="text-xs text-muted-foreground">
             {ext.providers.length === 0
-              ? '该扩展没有提供模型服务。'
-              : '该扩展提供以下模型服务。点击名称可以查看模型。'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+              ? copy.extensions.detail.modelServicesEmpty
+              : copy.extensions.detail.modelServicesSome}
+          </p>
           <div className="flex flex-wrap gap-1.5">
             {ext.providers.map((p) => (
               <a
                 key={p}
                 href={`#/providers/${encodeURIComponent(p)}`}
-                title={`查看 ${p} 的模型`}
+                title={copy.extensions.detail.viewModels(p)}
                 className="transition-colors"
               >
                 <Badge variant="secondary" className="font-mono hover:bg-primary/15">
@@ -697,52 +706,48 @@ export function ExtensionDetailPage({ id, onBack }: { id: string; onBack: () => 
             ))}
           </div>
           {ext.providers.length > 0 ? (
-            <>
-              <Separator />
-              <p className="text-xs text-muted-foreground">{registrationHint(ext)}</p>
-            </>
+            <p className="text-2xs text-muted-foreground">{registrationHint(ext)}</p>
           ) : null}
           {!ext.providersRegistered && canReload ? (
             <div>
               <Button size="sm" variant="outline" onClick={() => void reload()} disabled={reloading}>
                 {reloading ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
-                重载服务
+                {copy.extensions.actions.reload}
               </Button>
             </div>
           ) : null}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {storedError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">最近一次错误</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
+        <section aria-label={copy.extensions.detail.lastError}>
+          <div className="rule mb-4" />
+          <div className="flex flex-col gap-2">
+            <h2 className="text-base font-medium">{copy.extensions.detail.lastError}</h2>
             <p className="text-sm font-medium text-destructive">{storedError.summary}</p>
             <p className="text-sm text-muted-foreground">{storedError.hint}</p>
             <TechnicalDetails detail={storedError.detail} />
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       ) : null}
 
       {ext.providers.map((p) => (
         <ProviderActionsCard key={p} extensionId={ext.extensionId} providerId={p} />
       ))}
 
-      <details className="rounded-lg border border-border/60 px-3 py-2 text-sm">
+      <details className="rounded-md border border-border-subtle px-3 py-2 text-sm">
         <summary className="cursor-pointer select-none text-muted-foreground">
-          技术信息（排查问题时使用）
+          {copy.extensions.detail.technical}
         </summary>
         <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-          <InfoRow label="扩展 ID" value={ext.extensionId} mono />
+          <InfoRow label={copy.extensions.detail.techId} value={ext.extensionId} mono />
           <InfoRow
-            label="镜像"
-            value={`${ext.image.repo ?? '未知'}:${ext.image.tag ?? '未知'}`}
+            label={copy.extensions.detail.techImage}
+            value={`${ext.image.repo ?? copy.common.unknown}:${ext.image.tag ?? copy.common.unknown}`}
             mono
           />
-          <InfoRow label="镜像摘要" value={ext.image.digest ?? '未知'} mono />
-          <InfoRow label="安装状态原始值" value={ext.installState} mono />
+          <InfoRow label={copy.extensions.detail.techDigest} value={ext.image.digest ?? copy.common.unknown} mono />
+          <InfoRow label={copy.extensions.detail.techRawInstall} value={ext.installState} mono />
         </dl>
       </details>
 
@@ -757,7 +762,7 @@ export function ExtensionDetailPage({ id, onBack }: { id: string; onBack: () => 
 }
 
 function registrationHint(ext: ExtensionRecord): string {
-  if (ext.providers.length === 0) return '该扩展没有提供模型服务。'
+  if (ext.providers.length === 0) return copy.extensions.detail.modelServicesEmpty
   if (ext.providersRegistered) return '所有模型服务均已接入网关，可以正常使用。'
   if (ext.runtimeState === 'stopped') return '扩展当前未运行，启动后模型服务会自动接入。'
   if (ext.installState === 'failed') {
@@ -772,21 +777,17 @@ function DetailLoading({ onBack }: { onBack: () => void }) {
       <div>
         <BackButton onBack={onBack} />
       </div>
-      <LoadingCard text="正在加载扩展信息…" />
+      <LoadingCard text={copy.extensions.detail.loading} />
     </div>
   )
 }
 
 function StateStat({ label, view, hint }: { label: string; view: StatusView; hint: string }) {
   return (
-    <div className="flex flex-col gap-1 rounded-lg border border-border/60 p-3">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span
-        className={`w-fit rounded-full border px-2 py-0.5 text-sm font-medium ${SEVERITY_CLASS[view.severity]}`}
-      >
-        {view.label}
-      </span>
-      <span className="text-xs text-muted-foreground">{hint}</span>
+    <div className="flex flex-col gap-1.5">
+      <span className="text-2xs text-muted-foreground">{label}</span>
+      <StatusBadge label={view.label} severity={view.severity} />
+      <span className="text-2xs text-muted-foreground">{hint}</span>
     </div>
   )
 }
@@ -810,56 +811,51 @@ function ProviderActionsCard({
   const [active, setActive] = React.useState<ManifestAction | null>(null)
 
   if (actions.loading && !actions.data) {
-    return <LoadingCard text={`正在加载「${providerId}」的可用操作…`} />
+    return <LoadingCard text={copy.extensions.detail.noActionsFor(providerId)} />
   }
   if (actions.error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">可用操作 · <span className="font-mono">{providerId}</span></CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ErrorNotice
-            title="无法加载可用操作"
-            explanation={describeExtensionError(actions.error, 'load')}
-            onRetry={() => actions.refetch()}
-          />
-        </CardContent>
-      </Card>
+      <section aria-label={`${copy.extensions.detail.availableActions} · ${providerId}`}>
+        <div className="rule mb-4" />
+        <h2 className="mb-2 text-base font-medium">
+          {copy.extensions.detail.availableActions} · <span className="font-mono">{providerId}</span>
+        </h2>
+        <ErrorNotice
+          title={copy.extensions.detail.actionsLoadError}
+          explanation={describeExtensionError(actions.error, 'load')}
+          onRetry={() => actions.refetch()}
+        />
+      </section>
     )
   }
   const declared = actions.data?.actions ?? []
   if (declared.length === 0) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            可用操作 · <span className="font-mono">{providerId}</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          该服务没有可在控制台执行的操作。
-        </CardContent>
-      </Card>
+      <section aria-label={`${copy.extensions.detail.availableActions} · ${providerId}`}>
+        <div className="rule mb-4" />
+        <h2 className="mb-2 text-base font-medium">
+          {copy.extensions.detail.availableActions} · <span className="font-mono">{providerId}</span>
+        </h2>
+        <p className="text-sm text-muted-foreground">{copy.extensions.detail.noActions}</p>
+      </section>
     )
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">
-          可用操作 · <span className="font-mono">{providerId}</span>
-        </CardTitle>
-        <CardDescription>这些操作由扩展提供。标有 * 的操作会修改数据，请确认后再执行。</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
+    <section aria-label={`${copy.extensions.detail.availableActions} · ${providerId}`}>
+      <div className="rule mb-4" />
+      <h2 className="text-base font-medium">
+        {copy.extensions.detail.availableActions} · <span className="font-mono">{providerId}</span>
+      </h2>
+      <p className="mb-3 mt-1 text-xs text-muted-foreground">{copy.extensions.detail.actionsHint}</p>
+      <div className="flex flex-wrap gap-2">
         {declared.map((a) => (
           <Button key={a.id} size="sm" variant="outline" onClick={() => setActive(a)}>
             {a.title ?? a.id}
             {a.sideEffects === 'mutating' ? <span className="ml-1.5 text-xs text-warning">*</span> : null}
           </Button>
         ))}
-      </CardContent>
+      </div>
       {active ? (
         <ActionDialog
           key={active.id}
@@ -869,7 +865,7 @@ function ProviderActionsCard({
           onClose={() => setActive(null)}
         />
       ) : null}
-    </Card>
+    </section>
   )
 }
 
@@ -952,22 +948,18 @@ function ActionDialog({
         </DialogHeader>
         <div className="flex flex-col gap-3">
           {mutating ? (
-            <p className="rounded-md border border-warning/25 bg-warning/12 p-2 text-xs text-warning">
-              此操作会修改扩展数据，请确认后执行。
-            </p>
+            <Notice tone="warning">{copy.extensions.actions.mutateWarning}</Notice>
           ) : null}
           {oneShot ? (
-            <p className="rounded-md border border-warning/25 bg-warning/12 p-2 text-xs text-warning">
-              此操作只能执行一次，提交前请确认内容。
-            </p>
+            <Notice tone="warning">{copy.extensions.actions.oneShotWarning}</Notice>
           ) : null}
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="action-account">账号（可选）</Label>
+            <Label htmlFor="action-account">{copy.extensions.actions.accountOptional}</Label>
             <Input
               id="action-account"
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
-              placeholder="留空时使用扩展的默认账号"
+              placeholder={copy.extensions.actions.accountPlaceholder}
               disabled={busy}
             />
           </div>
@@ -1017,10 +1009,12 @@ function ActionDialog({
             </div>
           ) : null}
           {result ? (
-            <div className="rounded-md border border-border/60 bg-muted/40 p-3">
-              <p className="mb-1 text-xs font-medium text-muted-foreground">执行结果</p>
+            <div className="rounded-md border border-border-subtle bg-muted/40 p-3">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
+                {copy.extensions.actions.result}
+              </p>
               {result.value === null || result.value === undefined ? (
-                <p className="text-sm">操作已完成，没有返回数据。</p>
+                <p className="text-sm">{copy.extensions.actions.resultEmpty}</p>
               ) : (
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs">
                   {typeof result.value === 'string'
@@ -1033,11 +1027,11 @@ function ActionDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={close} disabled={busy}>
-            关闭
+            {copy.common.close}
           </Button>
           <Button onClick={submit} disabled={busy}>
             {busy ? <Spinner data-icon="inline-start" /> : null}
-            执行
+            {copy.extensions.actions.execute}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1079,34 +1073,33 @@ const LIFECYCLE_TEXT: Record<
   { title: string; description: string; confirm: string; destructive?: boolean }
 > = {
   start: {
-    title: '启动扩展',
-    description: '启动后，该扩展提供的模型服务会恢复可用。',
-    confirm: '启动',
+    title: copy.extensions.lifecycle.start.title,
+    description: copy.extensions.lifecycle.start.description,
+    confirm: copy.extensions.lifecycle.start.confirm,
   },
   restart: {
-    title: '重启扩展',
-    description: '重启期间，该扩展提供的模型服务可能短暂不可用。',
-    confirm: '重启',
+    title: copy.extensions.lifecycle.restart.title,
+    description: copy.extensions.lifecycle.restart.description,
+    confirm: copy.extensions.lifecycle.restart.confirm,
   },
   stop: {
-    title: '停止扩展',
-    description: '停止后，该扩展提供的模型服务将暂时不可用。',
-    confirm: '停止',
+    title: copy.extensions.lifecycle.stop.title,
+    description: copy.extensions.lifecycle.stop.description,
+    confirm: copy.extensions.lifecycle.stop.confirm,
   },
   remove: {
-    title: '移除扩展',
-    description:
-      '将停止并移除该扩展及其运行记录，但会保留扩展数据（例如登录凭据），重新安装后可以继续使用。',
-    confirm: '移除',
+    title: copy.extensions.lifecycle.remove.title,
+    description: copy.extensions.lifecycle.remove.description,
+    confirm: copy.extensions.lifecycle.remove.confirm,
     destructive: true,
   },
 }
 
 function lifecycleNotice(request: LifecycleRequest): string {
-  if (request.verb === 'remove') return `已移除扩展「${request.id}」，扩展数据已保留。`
-  if (request.verb === 'stop') return `已停止扩展「${request.id}」。`
-  if (request.verb === 'start') return `已启动扩展「${request.id}」。`
-  return `已重启扩展「${request.id}」。`
+  if (request.verb === 'remove') return copy.extensions.lifecycleDone.remove(request.id)
+  if (request.verb === 'stop') return copy.extensions.lifecycleDone.stop(request.id)
+  if (request.verb === 'start') return copy.extensions.lifecycleDone.start(request.id)
+  return copy.extensions.lifecycleDone.restart(request.id)
 }
 
 function LifecycleDialog({
@@ -1135,7 +1128,7 @@ function LifecycleDialog({
         ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy}>
-            取消
+            {copy.common.cancel}
           </Button>
           <Button
             variant={text?.destructive ? 'destructive' : 'default'}
@@ -1153,32 +1146,21 @@ function LifecycleDialog({
 
 function BackButton({ onBack }: { onBack: () => void }) {
   return (
-    <Button variant="ghost" size="sm" onClick={onBack}>
-      <ArrowLeftIcon data-icon="inline-start" /> 返回扩展列表
-    </Button>
+    <button
+      type="button"
+      onClick={onBack}
+      className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeftIcon className="size-3.5" />
+      {copy.extensions.detail.backToList}
+    </button>
   )
 }
 
 function LoadingCard({ text }: { text: string }) {
   return (
-    <Card>
-      <CardContent className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-        <Spinner /> {text}
-      </CardContent>
-    </Card>
-  )
-}
-
-function SuccessNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-success/25 bg-success/12 p-3 text-sm text-success"
-    >
-      <span className="min-w-0 break-words">{text}</span>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onDismiss}>
-        关闭
-      </Button>
+    <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+      <Spinner /> {text}
     </div>
   )
 }
@@ -1206,17 +1188,17 @@ function ErrorNotice({
         <div className="flex flex-wrap gap-2">
           {onRetry ? (
             <Button size="sm" variant="outline" onClick={onRetry}>
-              重试
+              {copy.common.retry}
             </Button>
           ) : null}
           {onBack ? (
             <Button size="sm" variant="ghost" onClick={onBack}>
-              返回扩展列表
+              {copy.extensions.detail.backToList}
             </Button>
           ) : null}
           {onDismiss ? (
             <Button size="sm" variant="ghost" onClick={onDismiss}>
-              关闭
+              {copy.common.close}
             </Button>
           ) : null}
         </div>
@@ -1230,8 +1212,10 @@ function TechnicalDetails({ detail }: { detail: string | null }) {
   if (!detail) return null
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer select-none text-muted-foreground">技术详情</summary>
-      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-xs">
+      <summary className="cursor-pointer select-none text-muted-foreground">
+        {copy.extensions.detail.technicalSummary}
+      </summary>
+      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-muted/40 p-2 font-mono text-xs">
         {detail}
       </pre>
     </details>
@@ -1248,7 +1232,7 @@ function InfoRow({ label, value, mono }: { label: string; value: string; mono?: 
 }
 
 function formatInstalledAt(ts: number | null): string {
-  if (typeof ts !== 'number' || !Number.isFinite(ts)) return '时间未知'
+  if (typeof ts !== 'number' || !Number.isFinite(ts)) return copy.common.unknown
   return new Date(ts).toLocaleString('zh-CN', {
     year: 'numeric',
     month: '2-digit',

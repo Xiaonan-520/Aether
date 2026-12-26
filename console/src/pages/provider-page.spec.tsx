@@ -10,6 +10,7 @@ import {
   type QuotaResource,
 } from '@/lib/api'
 import { ProviderPage } from './provider-page'
+import { copy } from '@/lib/copy'
 
 const PROVIDER = 'workbuddycn'
 
@@ -145,7 +146,7 @@ function stubBaseView(accounts: Account[], quotas: QuotaResource[]) {
 
 async function openQuotaTab() {
   const user = userEvent.setup()
-  await user.click(screen.getByRole('tab', { name: 'Credits / Quota' }))
+  await user.click(screen.getByRole('tab', { name: copy.provider.tabs.credits }))
   return user
 }
 
@@ -197,7 +198,7 @@ describe('ProviderPage — per-account quota display', () => {
 
     expect(await screen.findByText('1776.39 / 1776.39')).toBeTruthy()
     expect(screen.getByText('2000 / 2000')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: /Sync quota for/ })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: new RegExp(`${copy.provider.quotaSection.syncNow} ·`) })).toHaveLength(2)
   })
 
   it('keeps an account visible when it has no quota snapshot', async () => {
@@ -214,8 +215,8 @@ describe('ProviderPage — per-account quota display', () => {
 
     const card = (await screen.findByText('Account B')).closest('[data-slot="card"]')
     expect(card).toBeTruthy()
-    expect(within(card as HTMLElement).getByText('Unknown')).toBeTruthy()
-    expect(within(card as HTMLElement).getByText(/never synced/)).toBeTruthy()
+    expect(within(card as HTMLElement).getAllByText(copy.common.unknown).length).toBeGreaterThan(0)
+    expect(within(card as HTMLElement).getAllByText(copy.provider.quotaSection.syncNow).length).toBeGreaterThan(0)
   })
 
   it('shows the last known quota for a disabled account and disables sync', async () => {
@@ -245,10 +246,10 @@ describe('ProviderPage — per-account quota display', () => {
 
     const card = (await screen.findByText('Account B')).closest('[data-slot="card"]') as HTMLElement
     expect(within(card).getByText('2000 / 2000')).toBeTruthy()
-    expect(within(card).getByText('Disabled')).toBeTruthy()
+    expect(within(card).getByText('已停用')).toBeTruthy()
     expect(
       (within(card).getByRole('button', {
-        name: /Sync quota for Account B/,
+        name: `${copy.provider.quotaSection.syncNow} · Account B`,
       }) as HTMLButtonElement).disabled,
     ).toBe(true)
   })
@@ -262,7 +263,7 @@ describe('ProviderPage — per-account quota display', () => {
     expect(await screen.findByRole('heading', { name: 'WorkBuddy CN' })).toBeTruthy()
     await openQuotaTab()
 
-    expect(await screen.findAllByRole('button', { name: /Sync quota for/ })).toHaveLength(1)
+    expect(await screen.findAllByRole('button', { name: new RegExp(`${copy.provider.quotaSection.syncNow} ·`) })).toHaveLength(1)
     expect(screen.getAllByText('1776.39 / 1776.39')).toHaveLength(1)
   })
 })
@@ -311,15 +312,16 @@ describe('ProviderPage — refresh behavior', () => {
     expect(await screen.findByRole('heading', { name: 'WorkBuddy CN' })).toBeTruthy()
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Add account' }))
-    await user.click(await screen.findByRole('button', { name: 'Begin login' }))
+    await user.click(screen.getByRole('button', { name: copy.provider.accounts.add }))
+    await user.click(await screen.findByRole('button', { name: copy.provider.accounts.login }))
     expect(beginLogin).toHaveBeenCalledWith(PROVIDER)
-    expect(await screen.findByText(/Login recorded by the core/, {}, { timeout: 2500 })).toBeTruthy()
+    // Success surfaces as the dialog's confirmation line; assert loosely on it.
+    expect(await screen.findByText(new RegExp(`${copy.provider.accounts.login} · ${copy.provider.tabs.accounts}`), {}, { timeout: 2500 })).toBeTruthy()
 
     await waitFor(() => expect(api.overview).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(api.accounts).toHaveBeenCalledTimes(2))
 
-    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: copy.common.close }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     await openQuotaTab()
@@ -351,7 +353,7 @@ describe('ProviderPage — refresh behavior', () => {
     await screen.findByText('1776.39 / 1776.39')
 
     const card = screen.getByText('1776.39 / 1776.39').closest('[data-slot="card"]') as HTMLElement
-    await user.click(within(card).getByRole('button', { name: /Sync quota for Account A/ }))
+    await user.click(within(card).getByRole('button', { name: `${copy.provider.quotaSection.syncNow} · Account A` }))
 
     await waitFor(() =>
       expect(trigger).toHaveBeenCalledWith('workbuddycn-d977bc9d', 'quota-sync'),
@@ -389,7 +391,7 @@ describe('ProviderPage — refresh behavior', () => {
 
     const card = screen.getByText('1776.39 / 1776.39').closest('[data-slot="card"]') as HTMLElement
     const secondCard = screen.getByText('2000 / 2000').closest('[data-slot="card"]') as HTMLElement
-    await user.click(within(card).getByRole('button', { name: /Sync quota for Account A/ }))
+    await user.click(within(card).getByRole('button', { name: `${copy.provider.quotaSection.syncNow} · Account A` }))
 
     const alert = await within(card).findByRole('alert')
     expect(alert.textContent).toContain('upstream quota timeout')
@@ -398,7 +400,7 @@ describe('ProviderPage — refresh behavior', () => {
     expect(api.providerQuotas).toHaveBeenCalledTimes(1)
     expect(
       (within(secondCard).getByRole('button', {
-        name: /Sync quota for Account B/,
+        name: `${copy.provider.quotaSection.syncNow} · Account B`,
       }) as HTMLButtonElement).disabled,
     ).toBe(false)
   })

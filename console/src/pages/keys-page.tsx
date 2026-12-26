@@ -13,9 +13,10 @@ import { toast } from 'sonner'
 import { Copy, KeyRound, Plus } from 'lucide-react'
 import { api, ApiError, type ApiKeyView, type CreatedApiKey } from '@/lib/api'
 import { useQuery } from '@/lib/use-query'
-import { Badge } from '@/components/ui/badge'
+import { copy } from '@/lib/copy'
+import { StatusBadge } from '@/components/console/status'
+import { PageHeader } from '@/components/console/page-header'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -27,12 +28,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 
 function formatTime(ts: number | null): string {
-  if (ts === null) return '—'
-  return new Date(ts).toLocaleString()
+  if (ts === null) return copy.time.never
+  return new Date(ts).toLocaleString('zh-CN')
 }
 
 export function KeysPage() {
@@ -51,73 +52,72 @@ export function KeysPage() {
     setBusy(true)
     try {
       await api.revokeKey(revokeTarget.id)
-      toast.success(`Key "${revokeTarget.name}" revoked`)
+      toast.success(copy.keys.revoked)
       setRevokeTarget(null)
       query.refetch()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Revoke failed')
+      toast.error(err instanceof ApiError ? err.message : copy.errors.generic)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">API Keys</h1>
-          <p className="text-sm text-muted-foreground">
-            Keys clients use on /v1/*. The bootstrap GATEWAY_API_KEY keeps working and is not listed here.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={query.refetch} disabled={query.loading}>
-            {query.loading ? <Spinner data-icon="inline-start" /> : null}
-            Refresh
-          </Button>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus data-icon="inline-start" />
-            New key
-          </Button>
-        </div>
-      </div>
+    <div className="flex flex-col">
+      <PageHeader
+        title={copy.keys.title}
+        description={copy.keys.description}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={query.refetch} disabled={query.loading}>
+              {query.loading ? <Spinner data-icon="inline-start" /> : null}
+              {copy.common.refresh}
+            </Button>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus data-icon="inline-start" />
+              {copy.keys.create}
+            </Button>
+          </>
+        }
+      />
 
       {query.error ? (
-        <Alert variant="destructive">
-          <AlertTitle>Failed to load keys</AlertTitle>
+        <Alert variant="destructive" className="mb-5">
+          <AlertTitle>{copy.keys.loadError}</AlertTitle>
           <AlertDescription className="flex items-center justify-between gap-2">
             <span>{query.error.message}</span>
-            <Button size="sm" variant="outline" onClick={query.refetch}>Retry</Button>
+            <Button size="sm" variant="outline" onClick={query.refetch}>{copy.common.retry}</Button>
           </AlertDescription>
         </Alert>
       ) : null}
 
       {query.loading && keys.length === 0 ? (
-        <Card className="py-6"><CardContent className="flex justify-center py-6"><Spinner /></CardContent></Card>
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
       ) : keys.length === 0 && !query.error ? (
-        <Card className="py-6"><CardContent className="flex justify-center py-6">
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>No API keys issued</EmptyTitle>
-              <EmptyDescription>
-                Create a key to let a client call /v1/chat/completions and /v1/models with its own credential.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </CardContent></Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <KeyRound />
+            </EmptyMedia>
+            <EmptyTitle>{copy.keys.emptyTitle}</EmptyTitle>
+            <EmptyDescription>{copy.keys.emptyDescription}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
-        <Card className="py-0">
+        <div className="-mx-3">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Prefix</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden lg:table-cell">Created by</TableHead>
-                <TableHead className="hidden md:table-cell">Created</TableHead>
-                <TableHead className="hidden md:table-cell">Last used</TableHead>
-                <TableHead className="hidden lg:table-cell">Expires</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{copy.keys.table.name}</TableHead>
+                <TableHead>{copy.keys.table.prefix}</TableHead>
+                <TableHead>{copy.keys.table.status}</TableHead>
+                <TableHead className="hidden lg:table-cell">{copy.keys.table.createdBy}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.keys.table.created}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.keys.table.lastUsed}</TableHead>
+                <TableHead className="hidden lg:table-cell">{copy.keys.table.expires}</TableHead>
+                <TableHead className="text-right">{copy.keys.table.actions}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -126,7 +126,7 @@ export function KeysPage() {
               ))}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       )}
 
       <CreateKeyDialog
@@ -138,14 +138,13 @@ export function KeysPage() {
       <AlertDialog open={revokeTarget !== null} onOpenChange={(o) => !o && setRevokeTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke API key</AlertDialogTitle>
+            <AlertDialogTitle>{copy.keys.revokeConfirmTitle}</AlertDialogTitle>
             <AlertDialogDescription>
-              "{revokeTarget?.name}" ({revokeTarget?.keyPrefix}…) will stop authenticating immediately.
-              This cannot be undone — create a new key to replace it.
+              "{revokeTarget?.name}" ({revokeTarget?.keyPrefix}…) · {copy.keys.revokeConfirmBody}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{copy.common.cancel}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
               disabled={busy}
@@ -155,7 +154,7 @@ export function KeysPage() {
               }}
             >
               {busy ? <Spinner data-icon="inline-start" /> : null}
-              Revoke
+              {copy.keys.revoke}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -167,27 +166,39 @@ export function KeysPage() {
 function KeyRow({ record, onRevoke, busy, now }: { record: ApiKeyView; onRevoke: () => void; busy: boolean; now: number }) {
   const revoked = record.revokedAt !== null
   const expired = record.expiresAt !== null && record.expiresAt <= now
+
+  const severity = revoked
+    ? ('neutral' as const)
+    : expired
+      ? ('warn' as const)
+      : record.enabled
+        ? ('ok' as const)
+        : ('neutral' as const)
+  const label = revoked
+    ? copy.keys.status.revoked
+    : expired
+      ? copy.keys.status.expired
+      : record.enabled
+        ? copy.keys.status.active
+        : copy.provider.accounts.disable
+
   return (
     <TableRow>
       <TableCell className="font-medium">{record.name}</TableCell>
-      <TableCell className="font-mono text-xs">{record.keyPrefix}…</TableCell>
+      <TableCell className="font-mono text-xs text-muted-foreground">{record.keyPrefix}…</TableCell>
       <TableCell>
-        {revoked ? (
-          <Badge variant="outline" className="text-muted-foreground">revoked</Badge>
-        ) : expired ? (
-          <Badge variant="outline" className="border-warning/25 bg-warning/12 text-warning">expired</Badge>
-        ) : record.enabled ? (
-          <Badge variant="outline" className="border-success/25 bg-success/12 text-success">active</Badge>
-        ) : (
-          <Badge variant="outline" className="text-muted-foreground">disabled</Badge>
-        )}
+        <StatusBadge label={label} severity={severity} size="sm" />
       </TableCell>
-      <TableCell className="hidden lg:table-cell text-muted-foreground">
-        {record.createdBy ?? 'static token'}
+      <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
+        {record.createdBy ?? copy.app.staticToken}
       </TableCell>
-      <TableCell className="hidden md:table-cell text-muted-foreground">{formatTime(record.createdAt)}</TableCell>
-      <TableCell className="hidden md:table-cell text-muted-foreground">{formatTime(record.lastUsedAt)}</TableCell>
-      <TableCell className="hidden lg:table-cell text-muted-foreground">{formatTime(record.expiresAt)}</TableCell>
+      <TableCell className="nums hidden text-sm text-muted-foreground md:table-cell">{formatTime(record.createdAt)}</TableCell>
+      <TableCell className="nums hidden text-sm text-muted-foreground md:table-cell">
+        {record.lastUsedAt === null ? copy.time.neverUsed : formatTime(record.lastUsedAt)}
+      </TableCell>
+      <TableCell className="nums hidden text-sm text-muted-foreground lg:table-cell">
+        {record.expiresAt === null ? copy.keys.form.expiresNever : formatTime(record.expiresAt)}
+      </TableCell>
       <TableCell className="text-right">
         <Button
           size="sm"
@@ -196,7 +207,7 @@ function KeyRow({ record, onRevoke, busy, now }: { record: ApiKeyView; onRevoke:
           disabled={busy || revoked}
           onClick={onRevoke}
         >
-          Revoke
+          {copy.keys.revoke}
         </Button>
       </TableCell>
     </TableRow>
@@ -239,7 +250,7 @@ function CreateKeyDialog({ open, onOpenChange, onCreated }: {
       setCreated(result)
       onCreated()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Create failed')
+      setError(err instanceof ApiError ? err.message : copy.errors.generic)
     } finally {
       setBusy(false)
     }
@@ -253,12 +264,9 @@ function CreateKeyDialog({ open, onOpenChange, onCreated }: {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <KeyRound className="size-4 text-success" />
-                Key created
+                {copy.keys.created}
               </DialogTitle>
-              <DialogDescription>
-                Copy it now — this is the ONLY time the full key is shown. It is stored
-                server-side as a hash and cannot be retrieved again.
-              </DialogDescription>
+              <DialogDescription>{copy.keys.copyOnce}</DialogDescription>
             </DialogHeader>
             <div className="flex items-center gap-2">
               <code className="min-w-0 flex-1 truncate rounded-md border bg-muted px-2.5 py-2 font-mono text-xs select-all">
@@ -270,46 +278,44 @@ function CreateKeyDialog({ open, onOpenChange, onCreated }: {
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(created.key)
-                    toast.success('Key copied to clipboard')
+                    toast.success(copy.common.copied)
                   } catch {
-                    toast.error('Clipboard unavailable — copy it manually')
+                    toast.error(copy.errors.network)
                   }
                 }}
               >
                 <Copy data-icon="inline-start" />
-                Copy
+                {copy.common.copy}
               </Button>
             </div>
             <DialogFooter>
-              <Button onClick={close}>Done — I saved the key</Button>
+              <Button onClick={close}>{copy.common.confirm}</Button>
             </DialogFooter>
           </>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Create API key</DialogTitle>
-              <DialogDescription>
-                The key authenticates OpenAI-compatible clients on /v1/*. It is shown once at creation.
-              </DialogDescription>
+              <DialogTitle>{copy.keys.createTitle}</DialogTitle>
+              <DialogDescription>{copy.keys.description}</DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-2">
-                <Label htmlFor="key-name">Name</Label>
+                <Label htmlFor="key-name">{copy.keys.form.name}</Label>
                 <Input
                   id="key-name"
-                  placeholder="e.g. pi-agent laptop"
+                  placeholder={copy.keys.form.namePlaceholder}
                   value={name}
                   maxLength={120}
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="key-expiry">Expires in (days, empty = never)</Label>
+                <Label htmlFor="key-expiry">{copy.keys.form.expiresIn}</Label>
                 <Input
                   id="key-expiry"
                   type="number"
                   min="1"
-                  placeholder="e.g. 90"
+                  placeholder="90"
                   value={expiresInDays}
                   onChange={(e) => setExpiresInDays(e.target.value)}
                 />
@@ -317,10 +323,10 @@ function CreateKeyDialog({ open, onOpenChange, onCreated }: {
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+              <Button variant="outline" onClick={close} disabled={busy}>{copy.common.cancel}</Button>
               <Button onClick={() => void create()} disabled={busy}>
                 {busy ? <Spinner data-icon="inline-start" /> : null}
-                Create key
+                {copy.keys.create}
               </Button>
             </DialogFooter>
           </>

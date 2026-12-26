@@ -14,15 +14,15 @@ export interface StatusView {
 }
 
 export const ACCOUNT_STATUS: Record<AccountStatus, StatusView> = {
-  active: { label: 'Available', severity: 'ok' },
-  healthy_low_quota: { label: 'Low quota', severity: 'warn' },
-  rate_limited: { label: 'Rate limited', severity: 'warn' },
-  cooldown: { label: 'Cooldown', severity: 'warn' },
-  token_expired: { label: 'Token expired', severity: 'auth' },
-  auth_failed: { label: 'Auth failed', severity: 'auth' },
-  needs_manual_action: { label: 'Manual action', severity: 'auth' },
-  quota_exhausted: { label: 'Quota exhausted', severity: 'exhausted' },
-  disabled: { label: 'Disabled', severity: 'neutral' },
+  active: { label: '可用', severity: 'ok' },
+  healthy_low_quota: { label: '额度偏低', severity: 'warn' },
+  rate_limited: { label: '限流中', severity: 'warn' },
+  cooldown: { label: '冷却中', severity: 'warn' },
+  token_expired: { label: '令牌过期', severity: 'auth' },
+  auth_failed: { label: '认证失败', severity: 'auth' },
+  needs_manual_action: { label: '需人工处理', severity: 'auth' },
+  quota_exhausted: { label: '额度耗尽', severity: 'exhausted' },
+  disabled: { label: '已停用', severity: 'neutral' },
 }
 
 export function accountStatus(status: AccountStatus): StatusView {
@@ -38,14 +38,14 @@ export function rollUpAccounts(accounts: {
   available: number
   needsAttention: number
 }): StatusView {
-  if (accounts.total === 0) return { label: 'No accounts', severity: 'neutral' }
+  if (accounts.total === 0) return { label: '无账号', severity: 'neutral' }
   if (accounts.available > 0) {
     return accounts.needsAttention > 0
-      ? { label: 'Degraded', severity: 'warn' }
-      : { label: 'Healthy', severity: 'ok' }
+      ? { label: '部分可用', severity: 'warn' }
+      : { label: '正常', severity: 'ok' }
   }
-  if (accounts.needsAttention > 0) return { label: 'Needs attention', severity: 'error' }
-  return { label: 'Not ready', severity: 'warn' }
+  if (accounts.needsAttention > 0) return { label: '需要处理', severity: 'error' }
+  return { label: '未就绪', severity: 'warn' }
 }
 
 export const SEVERITY_CLASS: Record<Severity, string> = {
@@ -80,11 +80,11 @@ export function severityDot(severity: Severity): string {
 export function formatTime(ts: number | null | undefined, now = Date.now()): string {
   if (ts === null || ts === undefined) return '—'
   const diff = now - ts
-  if (diff >= 0 && diff < 60_000) return 'just now'
-  if (diff >= 0 && diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`
-  if (diff >= 0 && diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`
+  if (diff >= 0 && diff < 60_000) return '刚刚'
+  if (diff >= 0 && diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff >= 0 && diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
   const d = new Date(ts)
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString('zh-CN', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -93,12 +93,12 @@ export function formatTime(ts: number | null | undefined, now = Date.now()): str
 }
 
 export function formatReset(ts: number | null | undefined): string {
-  if (ts === null || ts === undefined || ts === 0) return 'no reset info'
+  if (ts === null || ts === undefined || ts === 0) return '无重置信息'
   const diff = ts - Date.now()
-  if (diff <= 0) return 'reset due'
-  if (diff < 3_600_000) return `resets in ${Math.floor(diff / 60_000)}m`
-  if (diff < 86_400_000) return `resets in ${Math.floor(diff / 3_600_000)}h`
-  return `resets in ${Math.floor(diff / 86_400_000)}d`
+  if (diff <= 0) return '即将重置'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟后重置`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时后重置`
+  return `${Math.floor(diff / 86_400_000)} 天后重置`
 }
 
 /** "2 of 3" quota rendering that keeps null distinct from 0. */
@@ -106,7 +106,7 @@ export function formatQuota(
   remaining: number | null,
   total: number | null,
 ): { value: string; unknown: boolean } {
-  if (remaining === null && total === null) return { value: 'Unknown', unknown: true }
+  if (remaining === null && total === null) return { value: '未知', unknown: true }
   if (remaining === null) return { value: `? / ${total}`, unknown: true }
   if (total === null) return { value: String(remaining), unknown: false }
   return { value: `${remaining} / ${total}`, unknown: false }

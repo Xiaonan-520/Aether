@@ -10,10 +10,11 @@ import {
   healthState,
   extensionNextAction,
 } from './status'
+import { copy } from './copy'
 
 describe('status — accountStatus mapping', () => {
   it('maps every known AccountStatus to a label and severity', () => {
-    expect(accountStatus('active')).toEqual({ label: 'Available', severity: 'ok' })
+    expect(accountStatus('active')).toEqual({ label: '可用', severity: 'ok' })
     expect(accountStatus('healthy_low_quota').severity).toBe('warn')
     expect(accountStatus('rate_limited').severity).toBe('warn')
     expect(accountStatus('cooldown').severity).toBe('warn')
@@ -21,7 +22,7 @@ describe('status — accountStatus mapping', () => {
     expect(accountStatus('auth_failed').severity).toBe('auth')
     expect(accountStatus('needs_manual_action').severity).toBe('auth')
     expect(accountStatus('quota_exhausted').severity).toBe('exhausted')
-    expect(accountStatus('disabled')).toEqual({ label: 'Disabled', severity: 'neutral' })
+    expect(accountStatus('disabled')).toEqual({ label: '已停用', severity: 'neutral' })
   })
 
   it('falls back to the raw status for unknown values (forward compatibility)', () => {
@@ -33,37 +34,37 @@ describe('status — accountStatus mapping', () => {
 describe('status — rollUpAccounts', () => {
   const base = { total: 2, available: 2, needsAttention: 0 }
   it('healthy only when some account is actually available', () => {
-    expect(rollUpAccounts(base)).toEqual({ label: 'Healthy', severity: 'ok' })
+    expect(rollUpAccounts(base)).toEqual({ label: copy.status.healthy, severity: 'ok' })
   })
   it('degraded when available but some account needs attention', () => {
     expect(rollUpAccounts({ ...base, needsAttention: 1 })).toEqual({
-      label: 'Degraded',
+      label: copy.status.degraded,
       severity: 'warn',
     })
   })
   it('needs attention when nothing is available', () => {
     expect(rollUpAccounts({ ...base, available: 0, needsAttention: 2 })).toEqual({
-      label: 'Needs attention',
+      label: copy.status.needsAttention,
       severity: 'error',
     })
   })
   it('not ready when zero accounts and no attention flags (e.g. all disabled)', () => {
     expect(rollUpAccounts({ ...base, available: 0, needsAttention: 0 })).toEqual({
-      label: 'Not ready',
+      label: copy.status.notReady,
       severity: 'warn',
     })
   })
   it('no accounts is neutral, never an error', () => {
     expect(rollUpAccounts({ total: 0, available: 0, needsAttention: 0 })).toEqual({
-      label: 'No accounts',
+      label: copy.status.noAccounts,
       severity: 'neutral',
     })
   })
 })
 
 describe('status — formatQuota keeps unknown distinct from zero', () => {
-  it('null/null is Unknown', () => {
-    expect(formatQuota(null, null)).toEqual({ value: 'Unknown', unknown: true })
+  it('null/null is 未知', () => {
+    expect(formatQuota(null, null)).toEqual({ value: copy.common.unknown, unknown: true })
   })
   it('remaining null but total known renders ? / total', () => {
     expect(formatQuota(null, 100)).toEqual({ value: '? / 100', unknown: true })
@@ -83,20 +84,20 @@ describe('status — time formatting', () => {
     expect(formatTime(null, now)).toBe('—')
   })
   it('renders recent times relatively', () => {
-    expect(formatTime(now - 30_000, now)).toBe('just now')
-    expect(formatTime(now - 5 * 60_000, now)).toBe('5m ago')
-    expect(formatTime(now - 3 * 3_600_000, now)).toBe('3h ago')
+    expect(formatTime(now - 30_000, now)).toBe('刚刚')
+    expect(formatTime(now - 5 * 60_000, now)).toBe('5 分钟前')
+    expect(formatTime(now - 3 * 3_600_000, now)).toBe('3 小时前')
   })
   it('renders future timestamps without negative relative strings', () => {
-    expect(formatTime(now + 120_000, now)).not.toMatch(/ago/)
+    expect(formatTime(now + 120_000, now)).not.toMatch(/前/)
   })
   it('formatReset distinguishes no-info / due / future', () => {
     const realNow = Date.now()
-    expect(formatReset(null)).toBe('no reset info')
-    expect(formatReset(0)).toBe('no reset info')
-    expect(formatReset(realNow - 1000)).toBe('reset due')
+    expect(formatReset(null)).toBe('无重置信息')
+    expect(formatReset(0)).toBe('无重置信息')
+    expect(formatReset(realNow - 1000)).toBe('即将重置')
     // 500ms margin: floor() makes a plain +5m flaky when the test itself takes >0ms
-    expect(formatReset(realNow + 5 * 60_000 + 500)).toBe('resets in 5m')
+    expect(formatReset(realNow + 5 * 60_000 + 500)).toBe('5 分钟后重置')
   })
 })
 

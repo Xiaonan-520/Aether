@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ExtensionsPage, ExtensionDetailPage } from './extensions-page'
+import { copy } from '@/lib/copy'
 import { storeToken } from '@/lib/api'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -226,7 +227,7 @@ describe('ExtensionDetailPage — failure and incomplete states', () => {
     render(<ExtensionDetailPage id="workbuddycn" onBack={() => {}} />)
 
     expect(await screen.findByText('部分信息缺失')).toBeTruthy()
-    expect(screen.getByText(/安装于 时间未知/)).toBeTruthy()
+    expect(screen.getByText(/安装于 未知/)).toBeTruthy()
     expect(screen.getByRole('heading', { name: /workbuddycn/ })).toBeTruthy()
   })
 
@@ -250,7 +251,7 @@ describe('ExtensionsPage — list states', () => {
     render(<ExtensionsPage onOpen={(id) => opened.push(id)} />)
 
     expect(await screen.findByText('已安装')).toBeTruthy()
-    expect(screen.getByText('服务已接入')).toBeTruthy()
+    expect(screen.getByText('workbuddy-cn')).toBeTruthy()
     await userEvent.setup().click(screen.getByRole('button', { name: '查看详情' }))
     expect(opened).toEqual(['workbuddycn'])
   })
@@ -259,7 +260,7 @@ describe('ExtensionsPage — list states', () => {
     stubFetch({ '/api/console/extensions': () => jsonResponse({ extensions: [] }) })
     render(<ExtensionsPage onOpen={() => {}} />)
 
-    expect(await screen.findByText('还没有安装扩展')).toBeTruthy()
+    expect(await screen.findByText(copy.extensions.emptyTitle)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '安装扩展' }).length).toBeGreaterThan(1)
   })
 
@@ -279,7 +280,7 @@ describe('ExtensionsPage — list states', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
     render(<ExtensionsPage onOpen={() => {}} />)
     expect(screen.getByText('正在加载扩展列表…')).toBeTruthy()
-    expect(screen.getByText('扩展管理')).toBeTruthy()
+    expect(screen.getByText(copy.extensions.title)).toBeTruthy()
   })
 
   it('surfaces a failed lifecycle action outside the confirmation dialog', async () => {
@@ -297,7 +298,7 @@ describe('ExtensionsPage — list states', () => {
 
     expect(await screen.findByText('扩展服务暂时不可用。')).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByRole('heading', { name: '扩展管理' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: copy.extensions.title })).toBeTruthy()
   })
 })
 
@@ -305,7 +306,7 @@ describe('ExtensionDetailPage — loading state', () => {
   it('keeps the page chrome and a back action while loading', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
     render(<ExtensionDetailPage id="workbuddycn" onBack={() => {}} />)
-    expect(screen.getByText('正在加载扩展信息…')).toBeTruthy()
+    expect(screen.getByText(copy.extensions.detail.loading)).toBeTruthy()
     expect(screen.getByRole('button', { name: '返回扩展列表' })).toBeTruthy()
   })
 })
@@ -322,7 +323,7 @@ describe('ExtensionsPage — install flow', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '安装扩展' }))
     await user.type(screen.getByLabelText('版本号'), '1.0.14')
-    await user.click(screen.getByRole('button', { name: '安装' }))
+    await user.click(screen.getByRole('button', { name: copy.extensions.install }))
 
     expect(await screen.findByText('扩展「minimax」已安装并接入网关。')).toBeTruthy()
     const install = calls.find((c) => c.url.includes('/install-from-image'))
@@ -345,7 +346,7 @@ describe('ExtensionsPage — install flow', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '安装扩展' }))
     await user.type(screen.getByLabelText('版本号'), '1.0.0')
-    await user.click(screen.getByRole('button', { name: '安装' }))
+    await user.click(screen.getByRole('button', { name: copy.extensions.install }))
 
     expect(await screen.findByText('扩展包不符合安装要求。')).toBeTruthy()
     expect(screen.getByText(/版本号与扩展提供方给出的一致/)).toBeTruthy()

@@ -2,12 +2,34 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-sc";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Design language: "instrument panel".
+ *
+ * A quiet, precise surface for an operations tool. Hierarchy comes from
+ * typography scale and hairline rules, not from boxes: sections are separated
+ * by a rule, not wrapped in a card. Borders are tiered (subtle / default /
+ * strong) so a table row divider and an interactive control never look alike.
+ *
+ * Colour: warm-neutral surfaces (a touch of yellow in the neutrals keeps the
+ * screen from feeling like a spreadsheet) with a single teal-ink accent used
+ * only for primary actions, the current navigation item, and links. Status
+ * hues keep their semantics from lib/status and are never used as decoration.
+ *
+ * Type: Noto Sans SC leads so Chinese renders with real CJK glyphs and correct
+ * metrics; Geist supplies digits in tabular contexts where its numerals are
+ * sharper. Line heights run looser than a Latin-only UI needs because CJK
+ * glyphs fill their em box.
+ */
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'Noto Sans SC Variable', 'Geist Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --font-numeric: 'Geist Variable', 'Noto Sans SC Variable', sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -24,6 +46,8 @@
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
+    --color-border-subtle: var(--border-subtle);
+    --color-border-strong: var(--border-strong);
     --color-destructive: var(--destructive);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
@@ -39,73 +63,110 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    --radius-sm: calc(var(--radius) - 4px);
-    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 2px);
+    --radius-md: calc(var(--radius) - 1px);
     --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) + 4px);
+    --radius-xl: calc(var(--radius) + 2px);
+    --radius-2xl: calc(var(--radius) + 6px);
     --color-success: var(--success);
     --color-success-foreground: var(--success-foreground);
     --color-warning: var(--warning);
     --color-warning-foreground: var(--warning-foreground);
     --color-info: var(--info);
+    --color-info-foreground: var(--info-foreground);
+
+    /* Type scale. Body sizes carry CJK-sized line heights. */
+    --text-2xs: 0.6875rem;
+    --text-2xs--line-height: 1.6;
+    --text-xs: 0.75rem;
+    --text-xs--line-height: 1.6;
+    --text-sm: 0.8125rem;
+    --text-sm--line-height: 1.7;
+    --text-base: 0.875rem;
+    --text-base--line-height: 1.7;
+    --text-lg: 1rem;
+    --text-lg--line-height: 1.6;
+    --text-xl: 1.125rem;
+    --text-xl--line-height: 1.5;
+    --text-2xl: 1.375rem;
+    --text-2xl--line-height: 1.4;
+    --text-3xl: 1.75rem;
+    --text-3xl--line-height: 1.3;
 }
 
-/*
- * Design language: graphite surfaces, hairline borders, restrained indigo
- * accent. Status hues (success / warning / destructive) are used only through
- * the shared status components — never as raw page decoration.
- */
 :root {
-    --background: oklch(0.985 0.002 260);
-    --foreground: oklch(0.21 0.01 260);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.21 0.01 260);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.21 0.01 260);
-    --primary: oklch(0.47 0.15 274);
-    --primary-foreground: oklch(0.985 0.002 260);
-    --secondary: oklch(0.955 0.003 260);
-    --secondary-foreground: oklch(0.3 0.012 260);
-    --muted: oklch(0.955 0.003 260);
-    --muted-foreground: oklch(0.52 0.012 260);
-    --accent: oklch(0.945 0.006 274);
-    --accent-foreground: oklch(0.35 0.09 274);
-    --destructive: oklch(0.55 0.21 27);
-    --success: oklch(0.55 0.13 155);
-    --success-foreground: oklch(0.985 0 0);
-    --warning: oklch(0.62 0.14 75);
-    --warning-foreground: oklch(0.25 0.05 75);
-    --info: oklch(0.55 0.14 240);
-    --border: oklch(0.9 0.004 260);
-    --input: oklch(0.9 0.004 260);
-    --ring: oklch(0.47 0.15 274);
-    --radius: 0.5rem;
+    --background: oklch(0.982 0.003 75);
+    --foreground: oklch(0.245 0.008 70);
+    --card: oklch(0.999 0.001 75);
+    --card-foreground: oklch(0.245 0.008 70);
+    --popover: oklch(0.999 0.001 75);
+    --popover-foreground: oklch(0.245 0.008 70);
+    --primary: oklch(0.44 0.085 197);
+    --primary-foreground: oklch(0.99 0.002 197);
+    --secondary: oklch(0.958 0.004 75);
+    --secondary-foreground: oklch(0.32 0.01 70);
+    --muted: oklch(0.958 0.004 75);
+    --muted-foreground: oklch(0.525 0.01 70);
+    --accent: oklch(0.948 0.012 197);
+    --accent-foreground: oklch(0.33 0.06 197);
+    --destructive: oklch(0.545 0.185 27);
+    --success: oklch(0.515 0.105 155);
+    --success-foreground: oklch(0.99 0 0);
+    --warning: oklch(0.605 0.125 72);
+    --warning-foreground: oklch(0.26 0.05 72);
+    --info: oklch(0.525 0.105 240);
+    --info-foreground: oklch(0.99 0 0);
+    --border: oklch(0.9 0.004 75);
+    --border-subtle: oklch(0.945 0.003 75);
+    --border-strong: oklch(0.815 0.006 75);
+    --input: oklch(0.885 0.004 75);
+    --ring: oklch(0.44 0.085 197);
+    --radius: 0.375rem;
+    --sidebar: oklch(0.966 0.004 75);
+    --sidebar-foreground: oklch(0.3 0.009 70);
+    --sidebar-primary: oklch(0.44 0.085 197);
+    --sidebar-primary-foreground: oklch(0.99 0.002 197);
+    --sidebar-accent: oklch(0.932 0.005 75);
+    --sidebar-accent-foreground: oklch(0.245 0.008 70);
+    --sidebar-border: oklch(0.9 0.004 75);
+    --sidebar-ring: oklch(0.44 0.085 197);
 }
 
 .dark {
-    --background: oklch(0.185 0.008 260);
-    --foreground: oklch(0.93 0.004 260);
-    --card: oklch(0.225 0.009 260);
-    --card-foreground: oklch(0.93 0.004 260);
-    --popover: oklch(0.225 0.009 260);
-    --popover-foreground: oklch(0.93 0.004 260);
-    --primary: oklch(0.65 0.14 274);
-    --primary-foreground: oklch(0.16 0.02 274);
-    --secondary: oklch(0.27 0.009 260);
-    --secondary-foreground: oklch(0.9 0.004 260);
-    --muted: oklch(0.27 0.009 260);
-    --muted-foreground: oklch(0.66 0.008 260);
-    --accent: oklch(0.29 0.025 274);
-    --accent-foreground: oklch(0.88 0.04 274);
-    --destructive: oklch(0.66 0.19 25);
-    --success: oklch(0.72 0.14 158);
+    --background: oklch(0.193 0.006 70);
+    --foreground: oklch(0.925 0.004 75);
+    --card: oklch(0.228 0.007 70);
+    --card-foreground: oklch(0.925 0.004 75);
+    --popover: oklch(0.245 0.008 70);
+    --popover-foreground: oklch(0.925 0.004 75);
+    --primary: oklch(0.71 0.098 197);
+    --primary-foreground: oklch(0.17 0.02 197);
+    --secondary: oklch(0.272 0.007 70);
+    --secondary-foreground: oklch(0.9 0.004 75);
+    --muted: oklch(0.272 0.007 70);
+    --muted-foreground: oklch(0.665 0.008 75);
+    --accent: oklch(0.3 0.022 197);
+    --accent-foreground: oklch(0.86 0.04 197);
+    --destructive: oklch(0.665 0.175 25);
+    --success: oklch(0.715 0.115 158);
     --success-foreground: oklch(0.2 0.04 158);
-    --warning: oklch(0.78 0.14 80);
-    --warning-foreground: oklch(0.26 0.05 80);
-    --info: oklch(0.7 0.12 240);
-    --border: oklch(1 0 0 / 9%);
-    --input: oklch(1 0 0 / 13%);
-    --ring: oklch(0.65 0.14 274);
+    --warning: oklch(0.775 0.12 78);
+    --warning-foreground: oklch(0.25 0.05 78);
+    --info: oklch(0.7 0.1 240);
+    --info-foreground: oklch(0.2 0.03 240);
+    --border: oklch(1 0 0 / 10%);
+    --border-subtle: oklch(1 0 0 / 5.5%);
+    --border-strong: oklch(1 0 0 / 18%);
+    --input: oklch(1 0 0 / 14%);
+    --ring: oklch(0.71 0.098 197);
+    --sidebar: oklch(0.175 0.006 70);
+    --sidebar-foreground: oklch(0.83 0.005 75);
+    --sidebar-primary: oklch(0.71 0.098 197);
+    --sidebar-primary-foreground: oklch(0.17 0.02 197);
+    --sidebar-accent: oklch(0.24 0.007 70);
+    --sidebar-accent-foreground: oklch(0.95 0.004 75);
+    --sidebar-border: oklch(1 0 0 / 8%);
+    --sidebar-ring: oklch(0.71 0.098 197);
 }
 
 @layer base {
@@ -114,15 +175,36 @@
     }
   body {
     @apply bg-background text-foreground;
+    /* Chinese text has no ascender/descender to lean on; a little optical
+     * letter spacing keeps dense UI labels from fusing. */
+    letter-spacing: 0.01em;
     }
   html {
-    @apply font-sans;
+    @apply font-sans antialiased;
+    }
+  /* Headings tighten rather than track out: CJK glyphs already sit on a
+   * square em box, so added tracking reads as gaps. */
+  h1, h2, h3, h4 {
+    letter-spacing: 0;
+    }
+  ::selection {
+    @apply bg-primary/20;
     }
 }
 
-/* Numberic data renders in a tabular face so values never jitter on refresh. */
-.nums {
-  font-variant-numeric: tabular-nums;
+/* Numeric data renders in a tabular face so values never jitter on refresh,
+ * and in Geist rather than the CJK face, whose numerals are wider. */
+@layer components {
+  .nums {
+    font-family: var(--font-numeric);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+}
+
+/* Hairline section rule used between regions that are not cards. */
+.rule {
+  @apply border-0 border-t border-border-subtle;
 }
 
 @media (prefers-reduced-motion: reduce) {

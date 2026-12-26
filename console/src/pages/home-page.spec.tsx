@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { HomePage } from './home-page'
 import { api, type ConsoleOverview, type ConsoleProvider, type QuotaResource } from '@/lib/api'
+import { copy } from '@/lib/copy'
 
 type MotionDivProps = import('react').ComponentProps<'div'> & {
   initial?: unknown
@@ -149,7 +150,7 @@ describe('HomePage — multi-account quota summary', () => {
 
     expect(await screen.findByText('3776.39 / 3776.39')).toBeTruthy()
     expect(screen.getByText('credits')).toBeTruthy()
-    expect(screen.getByText('2 accounts')).toBeTruthy()
+    expect(screen.getByText(copy.home.quota.accountCount(2))).toBeTruthy()
     // The old single-account value must not masquerade as the provider total.
     expect(screen.queryByText('1776.39 / 1776.39')).toBeNull()
   })
@@ -172,8 +173,7 @@ describe('HomePage — multi-account quota summary', () => {
     render(<HomePage />)
 
     expect(await screen.findByText('1776.39 / 1776.39')).toBeTruthy()
-    expect(screen.getByText(/1 unknown account/)).toBeTruthy()
-    expect(screen.getByText(/total covers known accounts only/)).toBeTruthy()
+    expect(screen.getByText(copy.home.quota.unknownExcluded(1))).toBeTruthy()
   })
 
   it('lists per-account values when units differ instead of inventing a total', async () => {
@@ -192,10 +192,10 @@ describe('HomePage — multi-account quota summary', () => {
 
     render(<HomePage />)
 
-    expect(await screen.findByText(/per-account quotas/)).toBeTruthy()
+    expect(await screen.findByText(copy.home.quota.perAccount(2))).toBeTruthy()
     expect(screen.getByText('1776.39 / 1776.39 credits')).toBeTruthy()
     expect(screen.getByText('20 / 20 USD')).toBeTruthy()
-    expect(screen.queryByText('2 accounts')).toBeNull()
+    expect(screen.queryByText(copy.home.quota.accountCount(2))).toBeNull()
   })
 
   it('keeps the original concise shape for a single account', async () => {
@@ -204,7 +204,6 @@ describe('HomePage — multi-account quota summary', () => {
     render(<HomePage />)
 
     expect(await screen.findByText('1776.39 / 1776.39')).toBeTruthy()
-    expect(screen.queryByText(/across/)).toBeNull()
-    expect(screen.queryByText(/per-account quotas/)).toBeNull()
+    expect(screen.queryByText(copy.home.quota.perAccount(2))).toBeNull()
   })
 })

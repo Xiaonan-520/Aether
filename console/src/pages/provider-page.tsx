@@ -1,7 +1,8 @@
 /**
- * Provider detail page. Four tabs (Accounts / Models / Credits / Auto claim);
- * every section renders real core data and marks unsupported features
- * explicitly instead of showing dead controls.
+ * Provider detail page. Overview column on the left (identity, capability
+ * badges, account roll-up, claim state), the working tables on the right with
+ * Accounts as the default. Sections render real core data and mark unsupported
+ * features explicitly instead of showing dead controls.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -19,7 +20,9 @@ import { useQuery, type QueryState } from '@/lib/use-query'
 import { accountStatus, formatQuota, formatReset, formatTime } from '@/lib/status'
 import { quotaSource, quotaUnit, readAccountQuota } from '@/lib/quota-display'
 import { triggerQuotaSyncAndWait, type QuotaSyncState } from '@/lib/quota-sync'
+import { copy } from '@/lib/copy'
 import { StatusBadge, DataPoint } from '@/components/console/status'
+import { PageHeader } from '@/components/console/page-header'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -84,7 +87,7 @@ export function ProviderPage({ id, onBack }: { id: string; onBack: () => void })
   if (!provider) {
     return (
       <LoadError
-        message={`Provider "${id}" is not registered in the gateway core.`}
+        message={copy.provider.notRegistered(id)}
         onRetry={overview.refetch}
         onBack={onBack}
       />
@@ -107,11 +110,11 @@ function LoadError({
       <BackLink onBack={onBack} />
       <Alert variant="destructive">
         <TriangleAlertIcon />
-        <AlertTitle>Provider view unavailable</AlertTitle>
+        <AlertTitle>{copy.provider.loadError}</AlertTitle>
         <AlertDescription className="flex flex-wrap items-center gap-3">
           <span>{message}</span>
           <Button variant="outline" size="sm" onClick={onRetry}>
-            Retry
+            {copy.common.retry}
           </Button>
         </AlertDescription>
       </Alert>
@@ -122,28 +125,37 @@ function LoadError({
 function BackLink({ onBack }: { onBack: () => void }) {
   return (
     <button
+      type="button"
       onClick={onBack}
       className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
     >
-      <ArrowLeftIcon className="size-4" />
-      All providers
+      <ArrowLeftIcon className="size-3.5" />
+      {copy.common.back}
     </button>
   )
 }
 
 function DetailSkeleton() {
   return (
-    <div className="flex flex-col gap-6">
-      <Skeleton className="h-4 w-24" />
+    <div className="flex flex-col gap-4">
+      <Skeleton className="h-4 w-16" />
       <div className="flex items-center gap-3">
         <Skeleton className="size-10 rounded-md" />
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-3 w-64" />
         </div>
       </div>
-      <Skeleton className="h-9 w-96 max-w-full" />
-      <Skeleton className="h-64 w-full" />
+      <div className="flex gap-2">
+        <Skeleton className="h-8 w-20" />
+        <Skeleton className="h-8 w-20" />
+        <Skeleton className="h-8 w-20" />
+      </div>
+      <div className="flex flex-col gap-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-11 w-full" />
+        ))}
+      </div>
     </div>
   )
 }
@@ -164,66 +176,145 @@ function ProviderDetail({
     onRefreshProvider()
     setRefreshKey((key) => key + 1)
   }
+
+  const roll = rollUp(provider.accounts)
+
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
         <BackLink onBack={onBack} />
 
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-md bg-secondary text-base font-semibold uppercase text-secondary-foreground">
-              {provider.id.slice(0, 2)}
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <h1 className="truncate text-lg font-semibold tracking-tight">
-                {provider.displayName}
-              </h1>
-              <p className="truncate font-mono text-xs text-muted-foreground">
-                {provider.id} · login: {caps.loginMode} · {caps.protocol}
-              </p>
+        <PageHeader
+          title={provider.displayName}
+          description={`${provider.id} · ${caps.protocol}`}
+          actions={
+            <Button variant="outline" size="sm" onClick={refreshAll} disabled={accountsQuery.loading}>
+              <RefreshCwIcon className={accountsQuery.loading ? 'animate-spin' : undefined} />
+              {copy.common.refresh}
+            </Button>
+          }
+        />
+
+        <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
+          {/* Overview column: identity and state at a glance. */}
+          <aside className="flex shrink-0 flex-col gap-5 lg:w-60">
+            <div className="flex flex-col gap-2.5">
+              <span className="text-2xs text-muted-foreground">{copy.common.status}</span>
+              <StatusBadge label={roll.label} severity={roll.severity} />
+              <span className="nums text-sm text-muted-foreground">
+                {provider.accounts.available} / {provider.accounts.total}{' '}
+                {provider.accounts.needsAttention > 0
+                  ? `· ${provider.accounts.needsAttention} ${copy.home.table.attention}`
+                  : ''}
+              </span>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {caps.supportsQuota ? null : <Badge variant="outline">quota n/a</Badge>}
-            {caps.supportsCredits ? null : <Badge variant="outline">claim n/a</Badge>}
-            {caps.needsCaptcha ? <Badge variant="outline" className="text-warning">captcha handoff</Badge> : null}
-          </div>
-        </header>
 
-        <Tabs defaultValue="accounts">
-          <TabsList>
-            <TabsTrigger value="accounts">
-              Accounts
-              {provider.accounts.needsAttention > 0 ? (
-                <Badge variant="outline" className="ml-1.5 text-warning">
-                  {provider.accounts.needsAttention}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="models">Models</TabsTrigger>
-            <TabsTrigger value="credits">Credits / Quota</TabsTrigger>
-            <TabsTrigger value="claim">Auto claim</TabsTrigger>
-          </TabsList>
+            <div className="rule" />
 
-          <TabsContent value="accounts">
-            <AccountsSection provider={provider} query={accountsQuery} onChanged={refreshAll} />
-          </TabsContent>
-          <TabsContent value="models"><ModelsSection providerId={provider.id} /></TabsContent>
-          <TabsContent value="credits">
-            <QuotaSection
-              provider={provider}
-              accounts={accountsQuery.data?.accounts ?? []}
-              accountsLoading={accountsQuery.loading}
-              accountsError={accountsQuery.error}
-              refreshKey={refreshKey}
-              onRefresh={refreshAll}
-            />
-          </TabsContent>
-          <TabsContent value="claim"><ClaimSection provider={provider} /></TabsContent>
-        </Tabs>
+            <div className="flex flex-col gap-2">
+              <span className="text-2xs text-muted-foreground">{copy.provider.tabs.credits}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {caps.supportsQuota ? null : (
+                  <Badge variant="outline">{copy.provider.quotaNA}</Badge>
+                )}
+                {caps.supportsCredits ? null : (
+                  <Badge variant="outline">{copy.provider.claimNA}</Badge>
+                )}
+                {caps.needsCaptcha ? (
+                  <Badge variant="outline" className="text-warning">
+                    {copy.provider.captchaHandoff}
+                  </Badge>
+                ) : null}
+                {caps.supportsQuota && caps.supportsCredits && !caps.needsCaptcha ? (
+                  <span className="text-sm text-muted-foreground">{copy.common.none}</span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rule" />
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-2xs text-muted-foreground">
+                {copy.provider.claimSection.lastAttempt}
+              </span>
+              {!caps.supportsCredits ? (
+                <span className="text-sm text-muted-foreground">{copy.provider.claimNA}</span>
+              ) : !provider.claim.hasHistory ? (
+                <span className="text-sm text-muted-foreground">
+                  {copy.provider.claimSection.noHistory}
+                </span>
+              ) : (
+                <span className="text-sm">
+                  {provider.claim.lastOutcome?.kind ?? copy.common.unknown}
+                  {provider.claim.lastOutcome?.credit !== undefined ? (
+                    <span className="ml-1.5 text-success">+{provider.claim.lastOutcome.credit}</span>
+                  ) : null}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {formatTime(provider.claim.lastAttemptAt)}
+                  </span>
+                </span>
+              )}
+            </div>
+          </aside>
+
+          {/* Working area: Accounts first; the rest are secondary views. */}
+          <div className="min-w-0 flex-1">
+            <Tabs defaultValue="accounts">
+              <TabsList className="mb-4">
+                <TabsTrigger value="accounts">
+                  {copy.provider.tabs.accounts}
+                  {provider.accounts.needsAttention > 0 ? (
+                    <Badge variant="outline" className="ml-1.5 text-warning">
+                      {provider.accounts.needsAttention}
+                    </Badge>
+                  ) : null}
+                </TabsTrigger>
+                <TabsTrigger value="models">{copy.provider.tabs.models}</TabsTrigger>
+                <TabsTrigger value="credits">{copy.provider.tabs.credits}</TabsTrigger>
+                <TabsTrigger value="claim">{copy.provider.tabs.claim}</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="accounts">
+                <AccountsSection provider={provider} query={accountsQuery} onChanged={refreshAll} />
+              </TabsContent>
+              <TabsContent value="models">
+                <ModelsSection providerId={provider.id} />
+              </TabsContent>
+              <TabsContent value="credits">
+                <QuotaSection
+                  provider={provider}
+                  accounts={accountsQuery.data?.accounts ?? []}
+                  accountsLoading={accountsQuery.loading}
+                  accountsError={accountsQuery.error}
+                  refreshKey={refreshKey}
+                  onRefresh={refreshAll}
+                />
+              </TabsContent>
+              <TabsContent value="claim">
+                <ClaimSection provider={provider} />
+              </TabsContent>
+            </Tabs>
+          </div>
+        </div>
       </div>
     </TooltipProvider>
   )
+}
+
+function rollUp(accounts: {
+  total: number
+  available: number
+  needsAttention: number
+}) {
+  if (accounts.total === 0) return { label: copy.status.noAccounts, severity: 'neutral' as const }
+  if (accounts.available > 0) {
+    return accounts.needsAttention > 0
+      ? { label: copy.status.degraded, severity: 'warn' as const }
+      : { label: copy.status.healthy, severity: 'ok' as const }
+  }
+  if (accounts.needsAttention > 0)
+    return { label: copy.status.needsAttention, severity: 'error' as const }
+  return { label: copy.status.notReady, severity: 'warn' as const }
 }
 
 // ---------------------------------------------------------------------------
@@ -243,41 +334,45 @@ function AccountsSection({
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionToolbar
-        description="Enabled + authenticated + routable accounts are what the router can actually use."
-        onRefresh={onChanged}
-        loading={query.loading}
-        extra={<StartLogin providerId={provider.id} onSuccess={onChanged} />}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {copy.home.metrics.accountsHint}
+        </p>
+        <div className="flex items-center gap-2">
+          <StartLogin providerId={provider.id} onSuccess={onChanged} />
+        </div>
+      </div>
       {query.error ? <SectionError message={query.error.message} onRetry={onChanged} /> : null}
       {query.loading && accounts.length === 0 ? (
-        <Card className="py-6"><CardContent className="flex flex-col gap-3">
-          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
-        </CardContent></Card>
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-11 w-full" />
+          ))}
+        </div>
       ) : null}
       {!query.loading && accounts.length === 0 && !query.error ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon"><KeyRoundIcon /></EmptyMedia>
-            <EmptyTitle>No accounts for this provider</EmptyTitle>
+            <EmptyTitle>{copy.provider.accounts.emptyTitle}</EmptyTitle>
             <EmptyDescription>
-              Start a login to register the first account. The flow follows the provider's
-              configured login mode ({provider.capabilities.loginMode}).
+              {copy.provider.accounts.emptyDescription}{' '}
+              {copy.provider.loginMode(provider.capabilities.loginMode)}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : null}
       {accounts.length > 0 ? (
-        <Card className="py-0">
+        <div className="-mx-3">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Account</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden md:table-cell">Quota</TableHead>
-                <TableHead className="hidden lg:table-cell">Last success</TableHead>
-                <TableHead className="hidden lg:table-cell">Token expiry</TableHead>
-                <TableHead className="w-px">Actions</TableHead>
+                <TableHead>{copy.provider.accountTable.account}</TableHead>
+                <TableHead>{copy.provider.accountTable.status}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.provider.accountTable.quota}</TableHead>
+                <TableHead className="hidden lg:table-cell">{copy.provider.accountTable.lastSuccess}</TableHead>
+                <TableHead className="hidden lg:table-cell">{copy.provider.accountTable.tokenExpiry}</TableHead>
+                <TableHead className="w-px">{copy.provider.accountTable.actions}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -286,7 +381,7 @@ function AccountsSection({
               ))}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       ) : null}
     </div>
   )
@@ -312,7 +407,7 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
       toast.success(ok)
       onChanged()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : `${label} failed`)
+      toast.error(err instanceof ApiError ? err.message : `${label} ${copy.errors.generic}`)
     } finally {
       setBusy(null)
     }
@@ -327,12 +422,12 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
       })
       if (!mountedRef.current || result.stopped) return
       if (!result.ok) {
-        const message = result.error ?? 'Quota sync failed'
+        const message = result.error ?? copy.provider.quotaSection.syncFailed
         setQuotaError(message)
         toast.error(message)
         return
       }
-      toast.success('Quota sync completed')
+      toast.success(copy.provider.quotaSection.synced)
       onChanged()
     } catch (err) {
       if (!mountedRef.current) return
@@ -341,7 +436,7 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'Quota sync failed'
+            : copy.provider.quotaSection.syncFailed
       setQuotaError(message)
       toast.error(message)
     } finally {
@@ -354,14 +449,14 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
       <TableCell className="max-w-48">
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium">{account.displayName}</span>
-          <span className="truncate font-mono text-xs text-muted-foreground">{account.id}</span>
+          <span className="truncate font-mono text-2xs text-muted-foreground">{account.id}</span>
         </div>
       </TableCell>
       <TableCell>
         <div className="flex flex-col items-start gap-1">
-          <StatusBadge label={status.label} severity={status.severity} />
+          <StatusBadge label={status.label} severity={status.severity} size="sm" />
           {account.lastError ? (
-            <span className="max-w-48 truncate text-xs text-destructive" title={account.lastError}>
+            <span className="max-w-48 truncate text-2xs text-destructive" title={account.lastError}>
               {account.lastError}
             </span>
           ) : null}
@@ -372,39 +467,41 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
           {quota && quota.known && (quota.remaining !== null || quota.total !== null) ? (
             <span className="nums text-sm">
               {formatQuota(quota.remaining ?? null, quota.total ?? null).value}
-              {quota.unit ? <span className="ml-1 text-xs font-normal text-muted-foreground">{quota.unit}</span> : null}
+              {quota.unit ? <span className="ml-1 text-2xs font-normal text-muted-foreground">{quota.unit}</span> : null}
             </span>
           ) : account.lastQuotaAt ? (
-            <span className="text-xs text-muted-foreground">snapshot, no numbers</span>
+            <span className="text-2xs text-muted-foreground">{copy.home.quota.none}</span>
           ) : (
-            <span className="text-xs text-muted-foreground">—</span>
+            <span className="text-2xs text-muted-foreground">—</span>
           )}
           {quotaError ? (
-            <span className="max-w-40 truncate text-xs text-destructive" role="alert" title={quotaError}>
+            <span className="max-w-40 truncate text-2xs text-destructive" role="alert" title={quotaError}>
               {quotaError}
             </span>
           ) : null}
         </div>
       </TableCell>
-      <TableCell className="hidden text-sm lg:table-cell">{formatTime(account.lastSuccessAt)}</TableCell>
-      <TableCell className="hidden text-sm lg:table-cell">
+      <TableCell className="nums hidden text-sm text-muted-foreground lg:table-cell">{formatTime(account.lastSuccessAt)}</TableCell>
+      <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
         {account.tokenExpiryAt ? formatReset(account.tokenExpiryAt) : '—'}
       </TableCell>
       <TableCell>
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex items-center justify-end gap-0.5">
           <Button
             variant="ghost"
             size="icon-sm"
-            title="Enqueue token refresh (scheduler job)"
+            title={copy.provider.accounts.relogin}
+            aria-label={copy.provider.accounts.relogin}
             disabled={busy !== null || !account.enabled}
-            onClick={() => run('refresh', () => api.triggerJob(account.id, 'refresh'), 'Token refresh queued')}
+            onClick={() => run('refresh', () => api.triggerJob(account.id, 'refresh'), copy.provider.accounts.relogin)}
           >
             {busy === 'refresh' ? <Spinner /> : <RefreshCwIcon />}
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
-            title="Sync quota for this account, then refresh the provider view"
+            title={copy.provider.quotaSection.syncNow}
+            aria-label={copy.provider.quotaSection.syncNow}
             disabled={busy !== null || !account.enabled}
             onClick={syncQuota}
           >
@@ -415,33 +512,43 @@ function AccountRow({ account, onChanged }: { account: Account; onChanged: () =>
             size="sm"
             disabled={busy !== null}
             onClick={() =>
-              run('toggle', () => api.patchAccount(account.id, { enabled: !account.enabled }), account.enabled ? 'Account disabled' : 'Account enabled')
+              run(
+                'toggle',
+                () => api.patchAccount(account.id, { enabled: !account.enabled }),
+                account.enabled ? copy.provider.accounts.disable : copy.provider.accounts.enable,
+              )
             }
           >
-            {busy === 'toggle' ? <Spinner /> : account.enabled ? 'Disable' : 'Enable'}
+            {busy === 'toggle' ? <Spinner /> : account.enabled ? copy.provider.accounts.disable : copy.provider.accounts.enable}
           </Button>
           <AlertDialog>
             <AlertDialogTrigger
               render={
-                <Button variant="ghost" size="sm" className="text-destructive" disabled={busy !== null}>
-                  Remove
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive"
+                  disabled={busy !== null}
+                >
+                  {copy.provider.accounts.remove}
                 </Button>
               }
             />
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Remove account {account.displayName}?</AlertDialogTitle>
+                <AlertDialogTitle>
+                  {copy.provider.accounts.removeConfirmTitle}
+                </AlertDialogTitle>
                 <AlertDialogDescription>
-                  This deletes the account and its stored credential on the gateway. It cannot be
-                  undone — a new login is required to use it again.
+                  {account.displayName} · {copy.provider.accounts.removeConfirmBody}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{copy.common.cancel}</AlertDialogCancel>
                 <AlertDialogAction
-                  onClick={() => run('remove', () => api.removeAccount(account.id), 'Account removed')}
+                  onClick={() => run('remove', () => api.removeAccount(account.id), copy.provider.accounts.remove)}
                 >
-                  Remove
+                  {copy.provider.accounts.remove}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -508,12 +615,12 @@ function StartLogin({
             clearTimers()
             setPhase('success')
             toast.success(
-              `Login completed${status.account && 'displayName' in status.account ? ` as ${String(status.account.displayName)}` : ''}`,
+              `${copy.provider.accounts.login} · ${status.account && 'displayName' in status.account ? String(status.account.displayName) : ''}`,
             )
             onSuccess?.()
           } else if (status.status === 'error') {
             clearTimers()
-            setError(status.error ?? 'Login did not complete')
+            setError(status.error ?? copy.errors.generic)
           }
         } catch {
           clearTimers()
@@ -522,7 +629,7 @@ function StartLogin({
       timeoutRef.current = setTimeout(() => clearTimers(), 120_000)
     } catch (err) {
       if (mountedRef.current) {
-        setError(err instanceof ApiError ? err.message : 'Login could not be started')
+        setError(err instanceof ApiError ? err.message : copy.errors.generic)
       }
     } finally {
       if (mountedRef.current) setBusy(false)
@@ -542,13 +649,14 @@ function StartLogin({
         }
       }}
     >
-      <AlertDialogTrigger render={<Button size="sm">Add account</Button>} />
+      <AlertDialogTrigger render={<Button size="sm">{copy.provider.accounts.add}</Button>} />
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Start login — {providerId}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {copy.provider.accounts.login} — {providerId}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            The gateway starts the provider's configured login flow. Complete the authorization in
-            the opened page or URL, then wait here for the core to persist the credential.
+            {copy.provider.accounts.emptyDescription}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
@@ -561,32 +669,32 @@ function StartLogin({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
               >
-                Open authorization page
+                {copy.provider.accounts.login}
                 <ExternalLinkIcon className="size-3.5" />
               </a>
             ) : (
               <p className="text-xs text-muted-foreground">
-                This provider's login flow has no URL — complete the steps in the provider's own
-                app/site.
+                {copy.provider.accounts.emptyDescription}
               </p>
             )}
             {phase === 'waiting' ? (
               <p className="text-xs text-muted-foreground">
-                Waiting for completion (login {result.login_id})… the account appears when the core
-                records it.
+                {copy.common.loading} ({copy.provider.accountTable.account} {result.login_id})…
               </p>
             ) : null}
             {phase === 'success' ? (
-              <p className="text-xs text-success">Login recorded by the core. Check the Accounts tab.</p>
+              <p className="text-xs text-success">
+                {copy.provider.accounts.login} · {copy.provider.tabs.accounts}
+              </p>
             ) : null}
           </div>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>Close</AlertDialogCancel>
+          <AlertDialogCancel>{copy.common.close}</AlertDialogCancel>
           {!result ? (
             <Button onClick={begin} disabled={busy}>
               {busy ? <Spinner data-icon="inline-start" /> : null}
-              Begin login
+              {copy.provider.accounts.login}
             </Button>
           ) : null}
         </AlertDialogFooter>
@@ -614,57 +722,61 @@ function ModelsSection({ providerId }: { providerId: string }) {
     )
   }, [models, search])
 
-  const copy = async (id: string) => {
+  const copyModelId = async (id: string) => {
     try {
       await navigator.clipboard.writeText(id)
-      toast.success(`Copied ${id}`)
+      toast.success(`${copy.common.copied}: ${id}`)
     } catch {
-      toast.error('Clipboard unavailable')
+      toast.error(copy.errors.network)
     }
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionToolbar
-        description="Exactly the registry entries the core routes on. exposedOnV1 = the id an OpenAI client sees on /v1/models."
-        onRefresh={query.refetch}
-        loading={query.loading}
-        extra={
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {copy.provider.modelTable.modelId} · /v1/models
+        </p>
+        <div className="flex items-center gap-2">
           <Input
-            placeholder="Filter models…"
+            placeholder={copy.provider.models.emptyTitle}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-8 w-40 sm:w-56"
           />
-        }
-      />
+        </div>
+      </div>
       {query.error ? <SectionError message={query.error.message} onRetry={query.refetch} /> : null}
       {query.loading && models.length === 0 ? (
-        <Card className="py-6"><CardContent className="flex flex-col gap-3">
-          {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-        </CardContent></Card>
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-9 w-full" />
+          ))}
+        </div>
       ) : null}
       {!query.loading && filtered.length === 0 && !query.error ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>{search ? 'No models match' : 'No models registered'}</EmptyTitle>
+            <EmptyTitle>
+              {search ? copy.provider.models.emptyTitle : copy.provider.models.emptyTitle}
+            </EmptyTitle>
             <EmptyDescription>
               {search
-                ? 'Try a different filter.'
-                : 'Run POST /api/providers/' + providerId + '/sync-models once an account is authenticated.'}
+                ? copy.common.retry
+                : `POST /api/providers/${providerId}/sync-models`}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : null}
       {filtered.length > 0 ? (
-        <Card className="py-0">
+        <div className="-mx-3">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Model ID</TableHead>
-                <TableHead className="hidden md:table-cell">Upstream</TableHead>
-                <TableHead>Capabilities</TableHead>
-                <TableHead className="hidden sm:table-cell">/v1</TableHead>
+                <TableHead>{copy.provider.modelTable.modelId}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.provider.modelTable.upstream}</TableHead>
+                <TableHead>{copy.provider.modelTable.capabilities}</TableHead>
+                <TableHead className="hidden sm:table-cell">{copy.provider.modelTable.exposed}</TableHead>
                 <TableHead className="w-px" />
               </TableRow>
             </TableHeader>
@@ -674,11 +786,11 @@ function ModelsSection({ providerId }: { providerId: string }) {
                   <TableCell className="max-w-56">
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate font-mono text-sm font-medium">{m.modelId}</span>
-                      <span className="truncate text-xs text-muted-foreground">{m.name}</span>
+                      <span className="truncate text-2xs text-muted-foreground">{m.name}</span>
                     </div>
                   </TableCell>
                   <TableCell className="hidden max-w-48 md:table-cell">
-                    <span className="block truncate font-mono text-xs text-muted-foreground">
+                    <span className="block truncate font-mono text-2xs text-muted-foreground">
                       {m.upstreamModel}
                     </span>
                   </TableCell>
@@ -691,19 +803,24 @@ function ModelsSection({ providerId }: { providerId: string }) {
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     {m.enabled && m.exposedOnV1 ? (
-                      <Badge variant="outline" className="text-success">exposed</Badge>
+                      <Badge variant="outline" className="text-success">
+                        {copy.provider.modelTable.exposed}
+                      </Badge>
                     ) : m.enabled ? (
-                      <Badge variant="outline">enabled</Badge>
+                      <Badge variant="outline">{copy.provider.modelTable.exposed}</Badge>
                     ) : (
-                      <Badge variant="outline" className="text-muted-foreground">off</Badge>
+                      <Badge variant="outline" className="text-muted-foreground">
+                        {copy.common.none}
+                      </Badge>
                     )}
                   </TableCell>
                   <TableCell>
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      title={`Copy ${m.modelId}`}
-                      onClick={() => copy(m.modelId)}
+                      title={`${copy.common.copy} ${m.modelId}`}
+                      aria-label={`${copy.common.copy} ${m.modelId}`}
+                      onClick={() => copyModelId(m.modelId)}
                     >
                       <CopyIcon />
                     </Button>
@@ -712,7 +829,7 @@ function ModelsSection({ providerId }: { providerId: string }) {
               ))}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       ) : null}
     </div>
   )
@@ -733,7 +850,7 @@ interface QuotaSectionProps {
 
 function QuotaSection(props: QuotaSectionProps) {
   if (!props.provider.capabilities.supportsQuota) {
-    return <Unsupported feature="Quota / credits reporting" />
+    return <Unsupported feature={copy.provider.tabs.credits} />
   }
   return <QuotaSectionBody {...props} />
 }
@@ -787,13 +904,13 @@ function QuotaSectionBody({
       })
       if (!mountedRef.current || result.stopped) return
       if (!result.ok) {
-        const message = result.error ?? 'Quota sync failed'
+        const message = result.error ?? copy.provider.quotaSection.syncFailed
         setSyncStates((prev) => ({ ...prev, [accountId]: { status: 'failed', error: message } }))
         toast.error(message)
         return
       }
       setSyncStates((prev) => ({ ...prev, [accountId]: { status: 'done' } }))
-      toast.success('Quota sync completed')
+      toast.success(copy.provider.quotaSection.synced)
       onRefresh()
     } catch (err) {
       if (!mountedRef.current) return
@@ -802,7 +919,7 @@ function QuotaSectionBody({
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'Quota sync failed'
+            : copy.provider.quotaSection.syncFailed
       setSyncStates((prev) => ({ ...prev, [accountId]: { status: 'failed', error: message } }))
       toast.error(message)
     }
@@ -810,12 +927,17 @@ function QuotaSectionBody({
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionToolbar
-        description="One card per account. Quota snapshots are account-scoped, and a failed sync never clears another account's last known value."
-        onRefresh={onRefresh}
-        loading={quotasQuery.loading || accountsLoading}
-        extra={<span className="text-xs text-muted-foreground">{rows.length} accounts</span>}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {copy.provider.quotaSection.description}
+        </p>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
+            {loading ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+            {copy.common.refresh}
+          </Button>
+        </div>
+      </div>
       {error ? <SectionError message={error.message} onRetry={onRefresh} /> : null}
       {loading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -833,10 +955,8 @@ function QuotaSectionBody({
       {!loading && rows.length === 0 && !error ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>No quota data</EmptyTitle>
-            <EmptyDescription>
-              Add an account and run a quota sync — snapshots appear per account here.
-            </EmptyDescription>
+            <EmptyTitle>{copy.home.quota.none}</EmptyTitle>
+            <EmptyDescription>{copy.provider.quotaSection.description}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : null}
@@ -873,11 +993,11 @@ function QuotaAccountCard({
 }) {
   const accountId = account?.id ?? quota?.accountId ?? ''
   const displayName =
-    account?.displayName || quota?.accountDisplayName || accountId || 'Unknown account'
+    account?.displayName || quota?.accountDisplayName || accountId || copy.common.unknown
   const status = account ? accountStatus(account.status) : null
   const { value } = quota
     ? formatQuota(quota.remaining, quota.total)
-    : { value: 'Unknown' }
+    : { value: copy.common.unknown }
   const hasNumericQuota = Boolean(
     quota && quota.known && (quota.remaining !== null || quota.total !== null),
   )
@@ -892,18 +1012,18 @@ function QuotaAccountCard({
         <CardTitle className="flex items-start justify-between gap-2 text-sm">
           <span className="flex min-w-0 flex-col">
             <span className="truncate">{displayName}</span>
-            <span className="truncate font-mono text-xs font-normal text-muted-foreground">
-              {accountId || 'orphan snapshot'}
+            <span className="truncate font-mono text-2xs font-normal text-muted-foreground">
+              {accountId}
             </span>
           </span>
           <span className="flex shrink-0 flex-wrap justify-end gap-1">
             {status ? (
-              <StatusBadge label={status.label} severity={status.severity} />
+              <StatusBadge label={status.label} severity={status.severity} size="sm" />
             ) : (
-              <Badge variant="outline">account missing</Badge>
+              <Badge variant="outline">{copy.common.unknown}</Badge>
             )}
             {account && !account.enabled && account.status !== 'disabled' ? (
-              <Badge variant="outline">disabled</Badge>
+              <Badge variant="outline">{copy.provider.accounts.disable}</Badge>
             ) : null}
           </span>
         </CardTitle>
@@ -911,29 +1031,29 @@ function QuotaAccountCard({
       <CardContent className="flex flex-col gap-2 px-4">
         <div className="flex items-baseline gap-1.5">
           <span
-            className={`nums text-2xl font-semibold tracking-tight ${
+            className={`nums text-2xl font-semibold ${
               hasNumericQuota ? '' : 'text-muted-foreground'
             }`}
           >
-            {hasNumericQuota ? value : 'Unknown'}
+            {hasNumericQuota ? value : copy.common.unknown}
           </span>
           {hasNumericQuota && unit ? (
             <span className="text-xs text-muted-foreground">{unit}</span>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
           {quota && quota.lastUpdatedAt !== null ? (
-            <span>updated {formatTime(quota.lastUpdatedAt)}</span>
+            <span>{copy.time.updatedAt(formatTime(quota.lastUpdatedAt))}</span>
           ) : (
-            <span className="text-warning">never synced — run a quota sync</span>
+            <span className="text-warning">{copy.provider.quotaSection.syncNow}</span>
           )}
           {quota?.resetAt ? (
             <span>{formatReset(quota.resetAt)}</span>
           ) : (
-            <span>no reset info from upstream</span>
+            <span>{copy.home.quota.none}</span>
           )}
           <Badge variant="outline">
-            {quota?.known ? 'provider quota API' : 'unknown quota'}
+            {quota?.known ? copy.provider.tabs.credits : copy.common.unknown}
           </Badge>
           {source ? (
             <Badge variant="outline" className={source === 'cached' ? 'text-warning' : ''}>
@@ -942,12 +1062,12 @@ function QuotaAccountCard({
           ) : null}
         </div>
         {account?.lastError ? (
-          <p className="truncate text-xs text-destructive" title={account.lastError}>
+          <p className="truncate text-2xs text-destructive" title={account.lastError}>
             {account.lastError}
           </p>
         ) : null}
         {syncState.error ? (
-          <p className="text-xs text-destructive" role="alert">
+          <p className="text-2xs text-destructive" role="alert">
             {syncState.error}
           </p>
         ) : null}
@@ -955,7 +1075,7 @@ function QuotaAccountCard({
           variant="outline"
           size="sm"
           className="w-fit"
-          aria-label={`Sync quota for ${displayName}`}
+          aria-label={`${copy.provider.quotaSection.syncNow} · ${displayName}`}
           disabled={disabled}
           onClick={() => account && onSync(account.id)}
         >
@@ -965,19 +1085,19 @@ function QuotaAccountCard({
             <RefreshCwIcon data-icon="inline-start" />
           )}
           {syncState.status === 'queued'
-            ? 'Queued…'
+            ? copy.provider.quotaSection.syncing
             : syncState.status === 'running'
-              ? 'Syncing…'
+              ? copy.provider.quotaSection.syncing
               : syncState.status === 'failed'
-                ? 'Retry quota sync'
-                : 'Sync quota'}
+                ? copy.provider.quotaSection.syncNow
+                : copy.provider.quotaSection.syncNow}
         </Button>
         {quota && quota.raw !== null && quota.raw !== undefined ? (
           <>
             <Separator className="my-1" />
-            <details className="text-xs text-muted-foreground">
+            <details className="text-2xs text-muted-foreground">
               <summary className="cursor-pointer select-none hover:text-foreground">
-                Raw upstream snapshot
+                {copy.provider.quotaSection.title}
               </summary>
               <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
                 {JSON.stringify(quota.raw, null, 2)}
@@ -1001,98 +1121,111 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
   const claim = provider.claim
   const coreManaged = provider.capabilities.supportsCredits
 
+  // An extension-managed provider (e.g. plan claims) reports state through
+  // providerStatus instead of core credit_claim jobs; either source keeps the
+  // view alive, and only a provider with neither gets the unsupported mark.
   if (!coreManaged && providerStates.length === 0 && !query.loading) {
-    return <Unsupported feature="Automatic credit claim" />
+    return <Unsupported feature={copy.provider.tabs.claim} />
   }
 
   const recent = jobs.slice(0, 10)
+  const latestOutcomeState = providerStates.find((state) => state.lastOutcome)
+
   return (
     <div className="flex flex-col gap-4">
       {query.error ? <SectionError message={query.error.message} onRetry={query.refetch} /> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
-            <DataPoint label="Scheduler job">
-              {coreManaged ? 'credit_claim (core-managed)' : 'plan claim (extension-managed)'}
-            </DataPoint>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <DataPoint label={copy.provider.claimSection.schedulerJob}>
               {coreManaged
-                ? 'The console does not trigger real check-ins directly — the scheduler owns polling, idempotency and concurrency.'
-                : 'This provider claims trial/weekend plans on its own timer inside the extension. Core only reads its state.'}
+                ? copy.provider.claimSection.schedulerJobCore
+                : copy.provider.claimSection.schedulerJobExtension}
+            </DataPoint>
+            <p className="mt-1 text-2xs text-muted-foreground">
+              {coreManaged
+                ? copy.provider.claimSection.schedulerJobCoreHint
+                : copy.provider.claimSection.schedulerJobExtensionHint}
             </p>
           </CardContent>
         </Card>
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
-            <DataPoint label="Latest recorded outcome">
-              {providerStates.some((state) => state.lastOutcome)
-                ? renderClaimOutcome(providerStates.find((state) => state.lastOutcome)!.lastOutcome)
-                : claim.hasHistory ? (
-                  <span className="flex items-center gap-2">
-                    {claim.lastOutcome?.kind ?? 'unknown'}
-                    {claim.lastOutcome?.credit !== undefined ? (
-                      <span className="text-success">+{claim.lastOutcome.credit}</span>
-                    ) : null}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">No attempt recorded</span>
-                )}
+            <DataPoint label={copy.provider.claimSection.lastOutcome}>
+              {latestOutcomeState ? (
+                renderClaimOutcome(latestOutcomeState.lastOutcome)
+              ) : claim.hasHistory ? (
+                <span className="flex items-center gap-2">
+                  {claim.lastOutcome?.kind ?? copy.common.unknown}
+                  {claim.lastOutcome?.credit !== undefined ? (
+                    <span className="text-success">+{claim.lastOutcome.credit}</span>
+                  ) : null}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">{copy.provider.claimSection.noHistory}</span>
+              )}
             </DataPoint>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {claim.lastAttemptAt ? formatTime(claim.lastAttemptAt) : 'The scheduler has not attempted a claim for this provider yet.'}
+            <p className="mt-1 text-2xs text-muted-foreground">
+              {claim.lastAttemptAt ? formatTime(claim.lastAttemptAt) : copy.provider.claimSection.noHistory}
             </p>
           </CardContent>
         </Card>
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
-            <DataPoint label="Job history (latest 10)">
-              {jobs.length > 0 ? `${jobs.length} recorded` : '—'}
+            <DataPoint label={copy.provider.claimSection.jobHistory}>
+              {jobs.length > 0 ? `${jobs.length}` : '—'}
             </DataPoint>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {coreManaged ? 'From the core job queue, not from the browser.' : 'Extension-managed claims do not write core jobs.'}
+            <p className="mt-1 text-2xs text-muted-foreground">
+              {coreManaged
+                ? copy.provider.claimSection.jobHistoryCoreHint
+                : copy.provider.claimSection.jobHistoryExtensionHint}
             </p>
           </CardContent>
         </Card>
       </div>
 
       {providerStates.length > 0 ? (
-        <Card className="py-0">
+        <div className="-mx-3">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Account</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead className="hidden md:table-cell">Last result</TableHead>
-                <TableHead className="hidden md:table-cell">Next attempt</TableHead>
+                <TableHead>{copy.provider.claimSection.stateTable.account}</TableHead>
+                <TableHead>{copy.provider.claimSection.stateTable.state}</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {copy.provider.claimSection.stateTable.lastResult}
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {copy.provider.claimSection.stateTable.nextAttempt}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {providerStates.map((state) => (
                 <TableRow key={state.accountId}>
-                  <TableCell className="max-w-40 truncate font-mono text-xs">{state.accountId}</TableCell>
+                  <TableCell className="max-w-40 truncate font-mono text-2xs">{state.accountId}</TableCell>
                   <TableCell>{renderClaimState(state)}</TableCell>
-                  <TableCell className="hidden max-w-64 truncate text-xs md:table-cell">
+                  <TableCell className="hidden max-w-64 truncate text-2xs md:table-cell">
                     {state.error ?? renderClaimOutcome(state.lastOutcome)}
                   </TableCell>
-                  <TableCell className="hidden text-sm md:table-cell">
+                  <TableCell className="nums hidden text-sm text-muted-foreground md:table-cell">
                     {state.running && state.holdUntil ? formatTime(state.holdUntil) : '—'}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </Card>
+        </div>
       ) : null}
 
       {recent.length > 0 ? (
-        <Card className="py-0">
+        <div className="-mx-3">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Account</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden md:table-cell">Scheduled</TableHead>
-                <TableHead className="hidden md:table-cell">Result</TableHead>
+                <TableHead>{copy.provider.accountTable.account}</TableHead>
+                <TableHead>{copy.common.status}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.provider.claimSection.lastAttempt}</TableHead>
+                <TableHead className="hidden md:table-cell">{copy.provider.claimSection.lastOutcome}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1100,23 +1233,24 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
                 const result = job.resultJson ? safeParse(job.resultJson) : null
                 return (
                   <TableRow key={job.id}>
-                    <TableCell className="max-w-40 truncate font-mono text-xs">{job.accountId ?? '—'}</TableCell>
+                    <TableCell className="max-w-40 truncate font-mono text-2xs">{job.accountId ?? '—'}</TableCell>
                     <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={
+                      <StatusBadge
+                        label={job.status}
+                        severity={
                           job.status === 'done'
-                            ? 'text-success'
+                            ? 'ok'
                             : job.status === 'failed'
-                              ? 'text-destructive'
-                              : 'text-muted-foreground'
+                              ? 'error'
+                              : 'neutral'
                         }
-                      >
-                        {job.status}
-                      </Badge>
+                        size="sm"
+                      />
                     </TableCell>
-                    <TableCell className="hidden text-sm md:table-cell">{formatTime(job.scheduledAt)}</TableCell>
-                    <TableCell className="hidden max-w-56 truncate text-xs text-muted-foreground md:table-cell">
+                    <TableCell className="nums hidden text-sm text-muted-foreground md:table-cell">
+                      {formatTime(job.scheduledAt)}
+                    </TableCell>
+                    <TableCell className="hidden max-w-56 truncate text-2xs text-muted-foreground md:table-cell">
                       {result ? JSON.stringify(result) : (job.error ?? '—')}
                     </TableCell>
                   </TableRow>
@@ -1124,14 +1258,13 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
               })}
             </TableBody>
           </Table>
-        </Card>
+        </div>
+      ) : coreManaged ? (
+        <p className="text-sm text-muted-foreground">{copy.provider.claimSection.noHistory}</p>
       ) : null}
 
       {!coreManaged && providerStates.length === 0 && !query.loading ? (
-        <p className="text-sm text-muted-foreground">
-          The extension has not reported any claim state yet. It appears once automatic claiming runs
-          or an operator triggers a manual claim.
-        </p>
+        <p className="text-sm text-muted-foreground">{copy.provider.claimSection.extensionNoState}</p>
       ) : null}
     </div>
   )
@@ -1140,30 +1273,41 @@ function ClaimSection({ provider }: { provider: ConsoleProvider }) {
 /** Compact badge for one extension-reported account state. */
 function renderClaimState(state: ProviderClaimAccountState) {
   if (state.error) {
-    return <Badge variant="outline" className="text-destructive">unreachable</Badge>
+    return <StatusBadge label={copy.provider.claimSection.stateUnreachable} severity="error" size="sm" />
   }
   if (state.running === false) {
     return (
-      <Badge variant="outline" className="text-warning">
-        {state.stoppedReason ?? 'stopped'}
-      </Badge>
+      <StatusBadge
+        label={state.stoppedReason ?? copy.provider.claimSection.stateStopped}
+        severity="warn"
+        size="sm"
+      />
     )
   }
   if (state.lastOutcome && state.lastOutcome.ok === false) {
-    return <Badge variant="outline" className="text-destructive">{state.lastOutcome.failureKind ?? 'failed'}</Badge>
+    return (
+      <StatusBadge
+        label={state.lastOutcome.failureKind ?? copy.provider.claimSection.stateFailed}
+        severity="error"
+        size="sm"
+      />
+    )
   }
   if (state.lastOutcome?.ok) {
-    return <Badge variant="outline" className="text-success">claimed</Badge>
+    return <StatusBadge label={copy.provider.claimSection.stateClaimed} severity="ok" size="sm" />
   }
-  return <Badge variant="outline" className="text-muted-foreground">waiting</Badge>
+  return <StatusBadge label={copy.provider.claimSection.stateWaiting} severity="neutral" size="sm" />
 }
 
 /** One-line description of a claim outcome (success plan or failure reason). */
 function renderClaimOutcome(outcome: ProviderClaimAccountState['lastOutcome'] | undefined) {
   if (!outcome) return '—'
   if (outcome.ok) {
-    const ends = outcome.endsAt !== undefined ? ` until ${formatTime(outcome.endsAt * 1000)}` : ''
-    return `claimed ${outcome.planId ?? ''}${ends}`.trim()
+    const ends =
+      outcome.endsAt !== undefined
+        ? copy.provider.claimSection.claimedUntil(formatTime(outcome.endsAt * 1000))
+        : ''
+    return copy.provider.claimSection.claimedOutcome(outcome.planId ?? '', ends)
   }
   return [outcome.failureKind, outcome.code !== undefined ? `(${outcome.code})` : '', outcome.message]
     .filter((part) => part !== undefined && part !== '')
@@ -1182,37 +1326,9 @@ function Unsupported({ feature }: { feature: string }) {
   return (
     <Alert>
       <TriangleAlertIcon />
-      <AlertTitle>{feature} — not supported</AlertTitle>
-      <AlertDescription>
-        This provider's adapter does not declare this capability in the core registry, so the
-        console shows no controls for it. No fake buttons.
-      </AlertDescription>
+      <AlertTitle>{feature}</AlertTitle>
+      <AlertDescription>{copy.provider.quotaNA}</AlertDescription>
     </Alert>
-  )
-}
-
-function SectionToolbar({
-  description,
-  onRefresh,
-  loading,
-  extra,
-}: {
-  description: string
-  onRefresh: () => void
-  loading: boolean
-  extra?: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
-      <div className="flex items-center gap-2">
-        {extra}
-        <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
-          {loading ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
-          Refresh
-        </Button>
-      </div>
-    </div>
   )
 }
 
@@ -1220,11 +1336,11 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
   return (
     <Alert variant="destructive">
       <TriangleAlertIcon />
-      <AlertTitle>Request failed</AlertTitle>
+      <AlertTitle>{copy.errors.generic}</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center gap-3">
         <span>{message}</span>
         <Button variant="outline" size="sm" onClick={onRetry}>
-          Retry
+          {copy.common.retry}
         </Button>
       </AlertDescription>
     </Alert>
